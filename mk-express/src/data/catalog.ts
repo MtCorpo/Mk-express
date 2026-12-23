@@ -8,12 +8,12 @@ import type {
 } from '../types/maps';
 
 export const CATEGORY_IMAGES = {
-  kawa: '/src/assets/images/menu_specialty_coffee_1796656527814.jpg',
-  herbata: '/src/assets/images/menu_artisan_tea_1796656528591.jpg',
-  bulki: '/src/assets/images/menu_nutrition_buns_1796656530936.jpg',
-  pakiety: '/src/assets/images/menu_breakfast_box_1796656530995.jpg',
-  partnerskie: '/src/assets/images/menu_partner_products_1796656531789.jpg',
-  woda: '/src/assets/images/menu_water_subscription_1796656531750.jpg',
+  kawa: '/src./assets/images/menu_specialty_coffee_1796656527814.jpg',
+  herbata: '/src./assets/images/menu_artisan_tea_1796656528591.jpg',
+  bulki: '/src./assets/images/menu_nutrition_buns_1796656530936.jpg',
+  pakiety: '/src./assets/images/menu_breakfast_box_1796656530995.jpg',
+  partnerskie: '/src./assets/images/menu_partner_products_1796656531789.jpg',
+  woda: '/src./assets/images/menu_water_subscription_1796656531750.jpg',
 } as const;
 
 export const MENU_CATEGORIES: Array<{ id: MenuCategoryId; label: string }> = [
