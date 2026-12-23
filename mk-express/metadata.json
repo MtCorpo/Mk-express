@@ -1,0 +1,6 @@
+{
+  "name": "Karto",
+  "description": "Ogólnopolska sieć 50 hubów logistycznych, 150 lokali śniadaniowych, abonamentu wody do ręki i dostaw ekspresowych z kurierami w całej Polsce.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

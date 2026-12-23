@@ -1,0 +1,245 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+}
+
+/* Harmonized slim scrollbars for sidebar panels */
+.karto-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.karto-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.karto-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.karto-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+.dark .karto-scroll {
+  scrollbar-color: rgba(71, 85, 105, 0.65) transparent;
+}
+
+.dark .karto-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(71, 85, 105, 0.65);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Metallic brushed bronze & satin champagne-gold surfaces */
+.mk-bronze-btn {
+  background: linear-gradient(135deg, #2d1e14 0%, #4b3220 50%, #24170f 100%);
+  border: 1px solid rgba(206, 165, 98, 0.38);
+  color: #fdf8ef;
+  box-shadow: 0 6px 18px -8px rgba(45, 30, 20, 0.55), inset 0 1px 0 rgba(235, 204, 142, 0.22);
+}
+
+.mk-bronze-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #3a271a 0%, #5c3e28 50%, #2d1e14 100%);
+  border-color: rgba(217, 180, 110, 0.65);
+}
+
+.mk-gold-btn {
+  background: linear-gradient(135deg, #d8b26a 0%, #b38237 52%, #e0be7b 100%);
+  border: 1px solid rgba(255, 240, 204, 0.45);
+  color: #1f140c;
+  box-shadow: 0 6px 18px -8px rgba(179, 130, 55, 0.55), inset 0 1px 0 rgba(255, 247, 224, 0.5);
+}
+
+.mk-gold-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #e2be79 0%, #c08e41 52%, #ebd094 100%);
+}
+
+.mk-gold-text {
+  background: linear-gradient(135deg, #8c6222 0%, #b8873d 48%, #7a5219 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .mk-gold-text {
+  background: linear-gradient(135deg, #f0d79c 0%, #cfa153 50%, #f5e2b3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.mk-card {
+  background-color: #fffdfa;
+  border: 1px solid #e7dac7;
+  box-shadow: 0 6px 24px -12px rgba(62, 40, 18, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark .mk-card {
+  background-color: #1c140f;
+  border-color: #3b2c20;
+  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(216, 178, 106, 0.08);
+}
+
+.mk-gold-divider {
+  background: linear-gradient(90deg, transparent 0%, rgba(184, 135, 61, 0.45) 50%, transparent 100%);
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes radar-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.28);
+    opacity: 0.78;
+  }
+  70% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+.courier-pulse::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: rgba(200, 154, 75, 0.55);
+  animation: pulse-ring 2.1s infinite ease-out;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.mk-pin-beacon::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(200, 154, 75, 0.85);
+  background: rgba(216, 178, 106, 0.2);
+  animation: radar-expand 2s infinite ease-out;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.mk-radar-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 112px;
+  height: 112px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(184, 135, 61, 0.65);
+  background: radial-gradient(circle, rgba(216, 178, 106, 0.2) 0%, rgba(216, 178, 106, 0) 70%);
+  animation: radar-expand 2.6s infinite cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.mk-radar-ring-delay {
+  animation-delay: 1.3s;
+}
+
+/* Aspect-locked 2956:4400 login artwork stage so hit-zones stay aligned */
+.mk-login-stage {
+  width: min(100vw, calc(100dvh * 2956 / 4400));
+  height: min(100dvh, calc(100vw * 4400 / 2956));
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .courier-pulse::before,
+  .mk-pin-beacon::after,
+  .mk-radar-ring {
+    display: none;
+  }
+}
+
+/* Subtle harmonisation for Google Maps InfoWindow chrome */
+.gm-style .gm-style-iw-c {
+  padding: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.25) !important;
+  background-color: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.dark .gm-style .gm-style-iw-c {
+  background-color: #0f172a !important;
+  border: 1px solid #1e293b !important;
+  color: #f1f5f9 !important;
+}
+
+.gm-style .gm-style-iw-d {
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.gm-style .gm-style-iw-chr {
+  display: none !important;
+}
+
+.gm-style .gm-style-iw-tc::after {
+  background: #ffffff !important;
+}
+
+.dark .gm-style .gm-style-iw-tc::after {
+  background: #0f172a !important;
+}
