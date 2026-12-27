@@ -49,6 +49,13 @@ import {
 } from './components/ExpressCourierOrderPanel';
 import { InlineCartSection } from './components/InlineCartSection';
 import { LoginScreen } from './components/LoginScreen';
+import {
+  isFirebaseConfigured,
+  loginWithEmail,
+  loginWithSocial,
+  registerWithEmail,
+  resetPassword,
+} from './services/firebase';
 import { MapCanvas } from './components/MapCanvas';
 import {
   type MapDropdownSection,
@@ -1389,24 +1396,34 @@ function AppWorkspace() {
             setWorkspace('deliveries');
           }}
           onForgotPassword={(email) => {
-            showToast(
-              email
-                ? `Link do resetu hasła wysłano na: ${email}`
-                : loginLang === 'pl'
-                  ? 'Wpisz e-mail lub login, aby zresetować hasło'
-                  : 'Enter your email or login to reset password'
-            );
+            if (!email) {
+              showToast(loginLang === 'pl' ? 'Wpisz e-mail lub login, aby zresetować hasło' : 'Enter your email or login to reset password');
+              return;
+            }
+            if (!isFirebaseConfigured) {
+              showToast(loginLang === 'pl' ? 'Reset hasła w budowie (Firebase) — wejdź jako gość' : 'Password reset coming soon (Firebase) — continue as guest');
+              return;
+            }
+            resetPassword(email)
+              .then(() => showToast(loginLang === 'pl' ? `Link do resetu hasła wysłano na: ${email}` : `Password reset link sent to: ${email}`))
+              .catch(() => showToast(loginLang === 'pl' ? 'Nie udało się wysłać linku resetu hasła' : 'Could not send password reset link'));
           }}
-          onLogin={(email) => {
-            setSessionMode('member');
-            setWorkspace('hub');
-            showToast(
-              email
-                ? `Zalogowano: ${email}`
-                : loginLang === 'pl'
-                  ? 'Zalogowano do MK Express'
-                  : 'Logged in to MK Express'
-            );
+          onLogin={(email, password) => {
+            if (!isFirebaseConfigured) {
+              showToast(loginLang === 'pl' ? 'Logowanie kontem w budowie (Firebase) — wejdź jako gość' : 'Account login coming soon (Firebase) — continue as guest');
+              return;
+            }
+            if (!email || !password) {
+              showToast(loginLang === 'pl' ? 'Wpisz e-mail i hasło' : 'Enter email and password');
+              return;
+            }
+            loginWithEmail(email, password)
+              .then(() => {
+                setSessionMode('member');
+                setWorkspace('hub');
+                showToast(loginLang === 'pl' ? `Zalogowano: ${email}` : `Logged in: ${email}`);
+              })
+              .catch(() => showToast(loginLang === 'pl' ? 'Błędny e-mail lub hasło' : 'Invalid email or password'));
           }}
           onEnterGuest={() => {
             setSessionMode('guest');
@@ -1418,24 +1435,44 @@ function AppWorkspace() {
             );
           }}
           onSocialLogin={(provider) => {
-            setSessionMode('member');
-            setWorkspace('hub');
-            showToast(
-              loginLang === 'pl'
-                ? `Zalogowano przez ${provider}`
-                : `Signed in with ${provider}`
-            );
+            if (!isFirebaseConfigured) {
+              showToast(loginLang === 'pl' ? `Logowanie przez ${provider} w budowie (Firebase) — wejdź jako gość` : `${provider} login coming soon (Firebase) — continue as guest`);
+              return;
+            }
+            loginWithSocial(provider)
+              .then(() => {
+                setSessionMode('member');
+                setWorkspace('hub');
+                showToast(loginLang === 'pl' ? `Zalogowano przez ${provider}` : `Signed in with ${provider}`);
+              })
+              .catch((err) =>
+                showToast(
+                  err instanceof Error && err.message === 'PROVIDER_IN_PROGRESS'
+                    ? loginLang === 'pl'
+                      ? `Logowanie przez ${provider} w budowie`
+                      : `${provider} login coming soon`
+                    : loginLang === 'pl'
+                      ? `Nie udało się zalogować przez ${provider}`
+                      : `Could not sign in with ${provider}`
+                )
+              );
           }}
-          onRegister={(email) => {
-            setSessionMode('member');
-            setWorkspace('hub');
-            showToast(
-              email
-                ? `Utworzono konto: ${email}`
-                : loginLang === 'pl'
-                  ? 'Witamy w panelu rejestracji MK Express'
-                  : 'Welcome to MK Express registration'
-            );
+          onRegister={(email, password) => {
+            if (!isFirebaseConfigured) {
+              showToast(loginLang === 'pl' ? 'Rejestracja w budowie (Firebase) — wejdź jako gość' : 'Registration coming soon (Firebase) — continue as guest');
+              return;
+            }
+            if (!email || !password) {
+              showToast(loginLang === 'pl' ? 'Wpisz e-mail i hasło, aby utworzyć konto' : 'Enter email and password to create an account');
+              return;
+            }
+            registerWithEmail(email, password)
+              .then(() => {
+                setSessionMode('member');
+                setWorkspace('hub');
+                showToast(loginLang === 'pl' ? `Utworzono konto: ${email}` : `Account created: ${email}`);
+              })
+              .catch(() => showToast(loginLang === 'pl' ? 'Nie udało się utworzyć konta (sprawdź e-mail i siłę hasła)' : 'Could not create account (check email and password strength)'));
           }}
         />
         {toast && (
