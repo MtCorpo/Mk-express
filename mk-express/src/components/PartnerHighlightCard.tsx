@@ -1,5 +1,6 @@
 import { ArrowRight, Users } from 'lucide-react';
 import { CATEGORY_IMAGES } from '../data/catalog';
+import { MkImage } from './MkImage';
 
 interface PartnerPanelColumnProps {
   simOrders: number;
@@ -120,7 +121,7 @@ export function PartnerPanelColumn({
         onClick={onSelectSportOffer}
         className="group relative overflow-hidden rounded-[22px] bg-[#21150D] text-left p-6 min-h-[188px] flex flex-col justify-center shadow-[0_12px_28px_-12px_rgba(36,23,15,0.55)] cursor-pointer border border-[#B8873D]/40"
       >
-        <img
+        <MkImage
           src={CATEGORY_IMAGES.pakiety}
           alt="Obsługa Dostaw Treningowych"
           className="absolute inset-0 w-full h-full object-cover object-center opacity-40 scale-105 transition-transform duration-500 group-hover:scale-110"

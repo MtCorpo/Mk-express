@@ -4,6 +4,7 @@ import {
   isFirebaseConfigured,
   type SocialProviderName,
 } from '../services/firebase';
+import { MkImage } from './MkImage';
 
 interface LoginScreenProps {
   lang: 'pl' | 'en';
@@ -21,7 +22,7 @@ interface LoginScreenProps {
 // Grafika logowania jest już w repo (public/assets/aistudio/) i w dist
 // serwowanym przez Pages, więc ścieżka względna działa bez binariów.
 const LOGIN_GRAPHIC_SRC =
-  import.meta.env.BASE_URL + 'assets/aistudio/1797870494682_8a9441db.jpg';
+  'https://raw.githubusercontent.com/MtCorpo/Mk-express/main/mk-express/public/assets/aistudio/1797870494682_8a9441db.jpg';
 
 const SOCIAL_BUTTONS: { provider: SocialProviderName; label: string; className: string }[] = [
   { provider: 'Google', label: 'G', className: 'bg-white text-[#1a1a1a]' },
@@ -71,19 +72,31 @@ export function LoginScreen({
       aria-label={pl ? 'Strona logowania MK Express' : 'MK Express Login'}
       className="relative min-h-dvh w-full overflow-y-auto bg-[#0B1220] text-white"
     >
-      {/* Tło: grafika MK Express przyciemniona */}
-      <img
-        src={LOGIN_GRAPHIC_SRC}
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-top brightness-[0.45]"
-      />
-      <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#0B1220]/40 via-transparent to-[#0B1220]" />
+      {/* Jedna grafika: tylko górny kadr lokalu z logo MK.
+          Cała grafika źródłowa zawiera gotowy panel logowania, więc nie może
+          być tłem pod formularzem DOM — inaczej dwa panele nakładają się. */}
+      <div className="relative mx-auto w-full max-w-md">
+        <div
+          className="relative w-full overflow-hidden"
+          style={{ aspectRatio: '2956 / 1300' }}
+        >
+          <MkImage
+            src={LOGIN_GRAPHIC_SRC}
+            alt="MK Express — ekspresowe śniadanie"
+            draggable={false}
+            loading="eager"
+            className="absolute inset-0 h-full w-full object-cover object-[50%_10%]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#0B1220]" />
+        </div>
+      </div>
 
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-8 pt-3">
-        {/* Górny pasek */}
-        <div className="flex items-center justify-between">
+      <div className="relative mx-auto flex w-full max-w-md flex-col px-4 pb-8">
+        {/* Górny pasek na grafice */}
+        <div
+          className="flex items-center justify-between"
+          style={{ marginTop: 'calc(-1 * (min(100vw, 28rem) * 1300 / 2956) + 0.75rem)' }}
+        >
           <button
             type="button"
             onClick={onBack}
@@ -119,30 +132,14 @@ export function LoginScreen({
           </div>
         </div>
 
-        {/* Logo */}
-        <div className="mt-10 text-center">
-          <div className="text-6xl font-black tracking-tight">
-            <span className="text-[#1E4E8C]">M</span>
-            <span className="bg-gradient-to-b from-[#38BDF8] to-[#E2B45A] bg-clip-text text-transparent">
-              ◉
-            </span>
-            <span className="text-[#1E4E8C]">K</span>
-          </div>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-wide">MK EXPRESS</h1>
-          <p className="mt-1 text-sm font-semibold tracking-[0.2em] text-[#7DD3FC]">
-            {pl ? 'EKSPRESOWE ' : 'EXPRESS '}
-            <span className="text-[#E2B45A]">{pl ? 'ŚNIADANIE' : 'BREAKFAST'}</span>
-          </p>
-          <span className="mt-3 inline-block rounded-full border border-[#38BDF8]/50 bg-black/40 px-3 py-1 text-[11px] font-semibold tracking-widest text-[#BAE6FD]">
-            POWERED BY MTC AI
-          </span>
-        </div>
+        {/* Logo jest częścią grafiki powyżej — bez drugiego logo DOM. */}
+        <h1 className="sr-only">MK EXPRESS</h1>
 
         {/* Panel */}
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="mt-8 rounded-3xl border border-[#E2B45A]/40 bg-[#101A2C]/90 p-5 shadow-2xl backdrop-blur"
+          className="mt-4 rounded-3xl border border-[#E2B45A]/40 bg-[#101A2C]/90 p-5 shadow-2xl backdrop-blur"
         >
           <h2 className="text-2xl font-bold">{pl ? 'Zaloguj się' : 'Log in'}</h2>
           <p className="mt-1 text-sm text-slate-300">

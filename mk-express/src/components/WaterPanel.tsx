@@ -17,6 +17,7 @@ import {
   WATER_PACKAGINGS,
 } from '../data/catalog';
 import { HUBS, HUB_BY_ID } from '../data/network';
+import { MkImage } from './MkImage';
 import type {
   DeliveryWindow,
   WaterCadence,
@@ -65,7 +66,6 @@ export function WaterPanel({
   const [addressLocation, setAddressLocation] = useState<LatLng | undefined>();
   const [handDelivery, setHandDelivery] = useState(true);
   const [returnEmptyBottles, setReturnEmptyBottles] = useState(true);
-  const [imgFailed, setImgFailed] = useState(false);
 
   const selectedPack = useMemo(
     () => WATER_PACKAGINGS.find((p) => p.id === packaging) ?? WATER_PACKAGINGS[0],
@@ -133,19 +133,11 @@ export function WaterPanel({
       {/* Header & studio photograph */}
       <section className="p-4 space-y-3">
         <div className="aspect-[16/9] w-full rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
-          {!imgFailed ? (
-            <img
-              src={CATEGORY_IMAGES.woda}
-              alt="Skrzynka szklanych butelek zwrotnych wody źródlanej w abonamencie"
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-blue-700/60">
-              <Droplets className="w-8 h-8" aria-hidden="true" />
-            </div>
-          )}
+          <MkImage
+            src={CATEGORY_IMAGES.woda}
+            alt="Skrzynka szklanych butelek zwrotnych wody źródlanej w abonamencie"
+            className="w-full h-full object-cover"
+          />
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50">

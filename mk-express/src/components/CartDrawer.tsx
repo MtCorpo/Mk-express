@@ -14,6 +14,7 @@ import type { CartItem, CourierChannel, PaymentMethod } from '../types/maps';
 import { formatPln } from '../utils/geo';
 import { PaymentSelector } from './PaymentSelector';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
+import { MkImage } from './MkImage';
 
 interface CartDrawerProps {
   open: boolean;
@@ -173,10 +174,9 @@ export function CartDrawer({
               <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 px-5">
                 {cart.map((item) => (
                   <li key={item.id} className="py-3.5 flex items-center gap-3">
-                    <img
+                    <MkImage
                       src={item.image}
                       alt={item.title}
-                      referrerPolicy="no-referrer"
                       className="w-12 h-12 rounded-md object-cover bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 shrink-0"
                     />
                     <div className="flex-1 min-w-0">

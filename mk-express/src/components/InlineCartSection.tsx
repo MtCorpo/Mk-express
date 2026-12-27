@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { BREAKFAST_VENUES, HUBS } from '../data/network';
+import { MkImage } from './MkImage';
 import { OUTDOOR_TRAINING_FILTERS } from '../data/poi';
 import type {
   CartItem,
@@ -206,7 +207,7 @@ export function InlineCartSection({
                 className="flex items-center justify-between gap-3 p-3 bg-[#FFFDFA] dark:bg-[#1C140F]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
+                  <MkImage
                     src={item.image}
                     alt={item.title}
                     className="w-12 h-12 rounded-xl object-cover bg-[#EFE6D8] dark:bg-[#271C14] shrink-0"

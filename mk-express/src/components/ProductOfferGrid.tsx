@@ -10,6 +10,8 @@ import {
 } from '../data/catalog';
 import type { CartItem, MenuCategoryId, MenuItem } from '../types/maps';
 import { formatPln } from '../utils/geo';
+import { MkImage } from './MkImage';
+import { PRODUCT_IMAGE_POSITIONS } from '../data/catalog-images';
 
 interface ProductOfferGridProps {
   activeBrand: 'express' | 'sport' | 'fit';
@@ -216,10 +218,10 @@ export function ProductOfferGrid({
             >
               <div>
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#EFE6D8] dark:bg-[#271C14]">
-                  <img
+                  <MkImage
                     src={item.image}
                     alt={item.name}
-                    loading="lazy"
+                    position={PRODUCT_IMAGE_POSITIONS[item.id]}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   {item.status && (
