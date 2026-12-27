@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useMemo, useState } from 'react';
 import {
   Check,
@@ -28,12 +29,12 @@ import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 interface WaterPanelProps {
   defaultHubId: string;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   subscriptions: WaterSubscription[];
   onResolveAddress: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
-  ) => Promise<{ label: string; location?: google.maps.LatLngLiteral; nearestHubId?: string }>;
+  ) => Promise<{ label: string; location?: LatLng; nearestHubId?: string }>;
   onCreateSubscription: (sub: Omit<WaterSubscription, 'id' | 'createdAt' | 'status'>) => void;
   onAddOneTimeWaterToCart: (payload: {
     title: string;
@@ -61,7 +62,7 @@ export function WaterPanel({
   const [windowSlot, setWindowSlot] = useState<DeliveryWindow>('06:30–08:00');
   const [hubId, setHubId] = useState<string>(defaultHubId || HUBS[0].id);
   const [addressLabel, setAddressLabel] = useState('');
-  const [addressLocation, setAddressLocation] = useState<google.maps.LatLngLiteral | undefined>();
+  const [addressLocation, setAddressLocation] = useState<LatLng | undefined>();
   const [handDelivery, setHandDelivery] = useState(true);
   const [returnEmptyBottles, setReturnEmptyBottles] = useState(true);
   const [imgFailed, setImgFailed] = useState(false);

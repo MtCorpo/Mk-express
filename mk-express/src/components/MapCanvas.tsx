@@ -1,21 +1,12 @@
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
 import {
-  AdvancedMarker,
-  Map as GoogleMap,
-  useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
-import type { MapCameraChangedEvent, MapMouseEvent } from '@vis.gl/react-google-maps';
-import {
-  BedDouble,
   Bike,
   Building2,
-  Clapperboard,
   Coffee,
   Crosshair,
   Footprints,
   Globe2,
-  Landmark,
   Loader2,
   Maximize2,
   Minimize2,
@@ -25,28 +16,22 @@ import {
   PackagePlus,
   PanelLeftClose,
   PanelLeftOpen,
-  ParkingSquare,
   Pause,
   Play,
   Plus,
   Ruler,
   Star,
   Sun,
-  Truck,
-  Utensils,
   X,
-  Zap,
 } from 'lucide-react';
+import { BREAKFAST_VENUES, HUBS, HUB_BY_ID, POLAND_ZOOM, VENUE_BY_ID, VOIVODESHIPS } from '../data/network';
+import { POI_POINTS } from '../data/poi';
 import {
-  BREAKFAST_VENUES,
-  HUBS,
-  HUB_BY_ID,
-  POLAND_CENTER,
-  POLAND_ZOOM,
-  VENUE_BY_ID,
-  VOIVODESHIPS,
-} from '../data/network';
-import { POI_CATEGORIES, POI_POINTS } from '../data/poi';
+  computeRoutePoints,
+  geocodeAddress,
+  osrmProfileForTravelMode,
+} from '../services/geocode-osrm';
+import type { LatLng } from '../types/geo';
 import type {
   BreakfastVenue,
   CameraInfo,
@@ -63,20 +48,14 @@ import type {
   PoiPoint,
   RouteEndpoint,
   RouteModifiersState,
-  RouteStepInfo,
   SelectedEntity,
   ThemeMode,
   TrainingSpot,
   TravelModeOption,
 } from '../types/maps';
-import {
-  formatDistance,
-  haversineDistanceMeters,
-  notifyIfQuotaError,
-  toBoundsLiteral,
-  toLatLngLiteral,
-} from '../utils/geo';
+import { formatDistance, haversineDistanceMeters } from '../utils/geo';
 import { LocationDropdown } from './LocationDropdown';
+import { MapLeaflet } from './MapLeaflet';
 
 interface MapCanvasProps {
   theme: ThemeMode;
@@ -100,15 +79,15 @@ interface MapCanvasProps {
   onSelectVenue: (venue: BreakfastVenue) => void;
   onSelectCourier: (courier: CourierUnit) => void;
   coveragePin: DeliveryCoverageResult | null;
-  userLocation: google.maps.LatLngLiteral | null;
+  userLocation: LatLng | null;
   isLocating: boolean;
   onLocateUser: () => void;
   measureMode: boolean;
   measurePoints: MeasurePoint[];
   onToggleMeasureMode: () => void;
-  onAddMeasurePoint: (location: google.maps.LatLngLiteral) => void;
+  onAddMeasurePoint: (location: LatLng) => void;
   onClearMeasure: () => void;
-  // Route controller props
+  // Route controller props (OSRM)
   routeOrigin: RouteEndpoint;
   routeDestination: RouteEndpoint;
   routeIntermediates: RouteEndpoint[];
@@ -120,7 +99,7 @@ interface MapCanvasProps {
   onRouteStart: () => void;
   onRouteSuccess: (info: ComputedRouteInfo) => void;
   onRouteError: (message: string) => void;
-  onMapReady: (map: google.maps.Map | null) => void;
+  onMapReady: (map: L.Map | null) => void;
   // Optional MK Express POI & overlay props
   activePois?: PoiCategoryId[];
   onSelectPoi?: (poi: PoiPoint) => void;
@@ -147,601 +126,42 @@ interface MapCanvasProps {
   nearbyPulseActive?: boolean;
 }
 
-/** Crisp, modern miniature SVG teardrop pin (no bulky colorful dots covering the map). */
-function ModernPinSvg({
-  fill,
-  stroke,
-  core,
-  width,
-  height,
-}: {
-  fill: string;
-  stroke: string;
-  core: string;
-  width: number;
-  height: number;
-}) {
-  return (
-    <svg
-      width={width}
-      height={height}
-      viewBox="0 0 20 26"
-      fill="none"
-      aria-hidden="true"
-      className="drop-shadow-[0_2px_4px_rgba(32,20,10,0.34)]"
-    >
-      <path
-        d="M10 1C5.03 1 1 5.03 1 10C1 16.45 8.56 23.62 9.48 24.47C9.77 24.74 10.23 24.74 10.52 24.47C11.44 23.62 19 16.45 19 10C19 5.03 14.97 1 10 1Z"
-        fill={fill}
-        stroke={stroke}
-        strokeWidth="1.5"
-      />
-      <circle cx="10" cy="9.8" r="3.2" fill={core} />
-    </svg>
-  );
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-type ComputeRoutesPromise = ReturnType<typeof google.maps.routes.Route.computeRoutes>;
+/** Crisp, modern miniature SVG teardrop pin (HTML string for Leaflet divIcon). */
+function pinSvg(fill: string, stroke: string, core: string, width: number, height: number): string {
+  return `<svg width="${width}" height="${height}" viewBox="0 0 20 26" fill="none" aria-hidden="true" style="filter:drop-shadow(0 2px 4px rgba(32,20,10,0.34))"><path d="M10 1C5.03 1 1 5.03 1 10C1 16.45 8.56 23.62 9.48 24.47C9.77 24.74 10.23 24.74 10.52 24.47C11.44 23.62 19 16.45 19 10C19 5.03 14.97 1 10 1Z" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/><circle cx="10" cy="9.8" r="3.2" fill="${core}"/></svg>`;
+}
+
+function divIcon(html: string, width: number, height: number, anchorY = height): L.DivIcon {
+  return L.divIcon({
+    className: 'mk-leaflet-icon',
+    html,
+    iconSize: [width, height],
+    iconAnchor: [width / 2, anchorY],
+  });
+}
 
 function serializeEndpoint(ep: RouteEndpoint): string {
-  if (ep.placeId) return `pid:${ep.placeId}`;
   if (ep.location) return `${ep.location.lat.toFixed(6)},${ep.location.lng.toFixed(6)}`;
+  if (ep.placeId) return `pid:${ep.placeId}`;
   return ep.label.trim();
 }
 
-function toRouteWaypoint(
-  ep: RouteEndpoint,
-  placesLib: google.maps.PlacesLibrary | null
-): string | google.maps.LatLngLiteral | google.maps.places.Place {
-  if (ep.placeId && placesLib) {
-    return new placesLib.Place({ id: ep.placeId });
-  }
-  if (ep.location) {
-    return { lat: ep.location.lat, lng: ep.location.lng };
-  }
-  return ep.label.trim();
-}
-
-function extractRouteSteps(route: google.maps.routes.Route): {
-  steps: RouteStepInfo[];
-  waypointLocations: google.maps.LatLngLiteral[];
-} {
-  const steps: RouteStepInfo[] = [];
-  const waypointLocations: google.maps.LatLngLiteral[] = [];
-  const legs = route.legs ?? [];
-
-  legs.forEach((leg, legIdx) => {
-    const legAny = leg as unknown as Record<string, unknown>;
-    const startPt = toLatLngLiteral(
-      legAny.startLocation as google.maps.LatLng | google.maps.LatLngLiteral | undefined
-    );
-    const endPt = toLatLngLiteral(
-      legAny.endLocation as google.maps.LatLng | google.maps.LatLngLiteral | undefined
-    );
-
-    if (legIdx === 0 && startPt) waypointLocations.push(startPt);
-    if (endPt) waypointLocations.push(endPt);
-
-    const legSteps = (leg.steps ?? []) as unknown as Array<Record<string, unknown>>;
-    legSteps.forEach((s, stepIdx) => {
-      const nav = s.navigationInstruction as Record<string, unknown> | undefined;
-      const instruction =
-        (typeof s.instructions === 'string' && s.instructions) ||
-        (typeof nav?.instructions === 'string' && nav.instructions) ||
-        '';
-      const maneuver =
-        (typeof s.maneuver === 'string' && s.maneuver) ||
-        (typeof nav?.maneuver === 'string' && nav.maneuver) ||
-        'STRAIGHT';
-      const dist = typeof s.distanceMeters === 'number' ? s.distanceMeters : 0;
-      const dur =
-        typeof s.staticDurationMillis === 'number'
-          ? s.staticDurationMillis
-          : typeof s.durationMillis === 'number'
-            ? s.durationMillis
-            : 0;
-      const stepLoc = toLatLngLiteral(
-        s.startLocation as google.maps.LatLng | google.maps.LatLngLiteral | undefined
-      );
-
-      steps.push({
-        id: `${legIdx}-${stepIdx}`,
-        instruction,
-        maneuver,
-        distanceMeters: dist,
-        durationMillis: dur,
-        startLocation: stepLoc ?? undefined,
-      });
-    });
-  });
-
-  return { steps, waypointLocations };
-}
-
-/** Manages native Google Maps Traffic/Transit/Bicycling layers via useRef. */
-function NativeLayersController({ layers }: { layers: MapLayersState }) {
-  const map = useMap();
-  const mapsLib = useMapsLibrary('maps');
-  const trafficRef = useRef<google.maps.TrafficLayer | null>(null);
-  const transitRef = useRef<google.maps.TransitLayer | null>(null);
-  const bicyclingRef = useRef<google.maps.BicyclingLayer | null>(null);
-
-  useEffect(() => {
-    if (!map || !mapsLib) return;
-    if (layers.traffic) {
-      if (!trafficRef.current) trafficRef.current = new mapsLib.TrafficLayer();
-      trafficRef.current.setMap(map);
-    } else {
-      trafficRef.current?.setMap(null);
-    }
-  }, [map, mapsLib, layers.traffic]);
-
-  useEffect(() => {
-    if (!map || !mapsLib) return;
-    if (layers.transit) {
-      if (!transitRef.current) transitRef.current = new mapsLib.TransitLayer();
-      transitRef.current.setMap(map);
-    } else {
-      transitRef.current?.setMap(null);
-    }
-  }, [map, mapsLib, layers.transit]);
-
-  useEffect(() => {
-    if (!map || !mapsLib) return;
-    if (layers.bicycling) {
-      if (!bicyclingRef.current) bicyclingRef.current = new mapsLib.BicyclingLayer();
-      bicyclingRef.current.setMap(map);
-    } else {
-      bicyclingRef.current?.setMap(null);
-    }
-  }, [map, mapsLib, layers.bicycling]);
-
-  useEffect(() => {
-    return () => {
-      trafficRef.current?.setMap(null);
-      transitRef.current?.setMap(null);
-      bicyclingRef.current?.setMap(null);
-    };
-  }, []);
-
-  return null;
-}
-
-/** Draws imperative express delivery zone circles in useRef for Hubs and selected/visible Breakfast Venues. */
-function DeliveryZonesController({
-  showZones,
-  selectedVoivodeshipId,
-  selectedEntity,
-  zoom,
-  theme,
-}: {
-  showZones: boolean;
-  selectedVoivodeshipId: string | null;
-  selectedEntity: SelectedEntity;
-  zoom: number;
-  theme: ThemeMode;
-}) {
-  const map = useMap();
-  const mapsLib = useMapsLibrary('maps');
-  const circlesRef = useRef<google.maps.Circle[]>([]);
-
-  const selectedKey = selectedEntity ? `${selectedEntity.kind}:${selectedEntity.id}` : 'none';
-  const zoomTier = zoom >= 10 ? 'high' : zoom >= 8 ? 'mid' : 'low';
-
-  useEffect(() => {
-    circlesRef.current.forEach((c) => c.setMap(null));
-    circlesRef.current = [];
-
-    if (!map || !mapsLib) return;
-
-    const hubStroke = theme === 'dark' ? '#60a5fa' : '#1d4ed8';
-    const venueStroke = theme === 'dark' ? '#34d399' : '#047857';
-    const created: google.maps.Circle[] = [];
-
-    if (showZones) {
-      const targetHubs = selectedVoivodeshipId
-        ? HUBS.filter((h) => h.voivodeshipId === selectedVoivodeshipId)
-        : HUBS;
-
-      targetHubs.forEach((hub) => {
-        created.push(
-          new mapsLib.Circle({
-            map,
-            center: hub.location,
-            radius: hub.deliveryRadiusMeters,
-            strokeColor: hubStroke,
-            strokeOpacity: selectedVoivodeshipId ? 0.55 : 0.35,
-            strokeWeight: 1.25,
-            fillColor: hubStroke,
-            fillOpacity: selectedVoivodeshipId ? 0.08 : 0.05,
-            clickable: false,
-            zIndex: 1,
-          })
-        );
-      });
-
-      if (selectedVoivodeshipId || zoomTier === 'high') {
-        const targetVenues = selectedVoivodeshipId
-          ? BREAKFAST_VENUES.filter((v) => v.voivodeshipId === selectedVoivodeshipId)
-          : BREAKFAST_VENUES;
-        targetVenues.forEach((venue) => {
-          created.push(
-            new mapsLib.Circle({
-              map,
-              center: venue.location,
-              radius: venue.deliveryRadiusMeters,
-              strokeColor: venueStroke,
-              strokeOpacity: 0.45,
-              strokeWeight: 1,
-              fillColor: venueStroke,
-              fillOpacity: 0.07,
-              clickable: false,
-              zIndex: 2,
-            })
-          );
-        });
-      }
-    } else if (selectedEntity) {
-      if (selectedEntity.kind === 'hub') {
-        const hub = HUB_BY_ID[selectedEntity.id];
-        if (hub) {
-          created.push(
-            new mapsLib.Circle({
-              map,
-              center: hub.location,
-              radius: hub.deliveryRadiusMeters,
-              strokeColor: hubStroke,
-              strokeOpacity: 0.7,
-              strokeWeight: 1.5,
-              fillColor: hubStroke,
-              fillOpacity: 0.1,
-              clickable: false,
-              zIndex: 2,
-            })
-          );
-        }
-      } else if (selectedEntity.kind === 'venue') {
-        const venue = VENUE_BY_ID[selectedEntity.id];
-        if (venue) {
-          created.push(
-            new mapsLib.Circle({
-              map,
-              center: venue.location,
-              radius: venue.deliveryRadiusMeters,
-              strokeColor: venueStroke,
-              strokeOpacity: 0.75,
-              strokeWeight: 1.5,
-              fillColor: venueStroke,
-              fillOpacity: 0.12,
-              clickable: false,
-              zIndex: 3,
-            })
-          );
-        }
-      }
-    }
-
-    circlesRef.current = created;
-
-    return () => {
-      created.forEach((c) => c.setMap(null));
-      circlesRef.current = [];
-    };
-  }, [map, mapsLib, showZones, selectedVoivodeshipId, selectedKey, zoomTier, theme]);
-
-  return null;
-}
-
-/** Manages imperative geodesic measurement polyline via useRef. */
-function MeasurePolylineController({
-  points,
-  theme,
-}: {
-  points: MeasurePoint[];
-  theme: ThemeMode;
-}) {
-  const map = useMap();
-  const mapsLib = useMapsLibrary('maps');
-  const lineRef = useRef<google.maps.Polyline | null>(null);
-
-  useEffect(() => {
-    if (!map || !mapsLib) return;
-    if (points.length < 2) {
-      lineRef.current?.setMap(null);
-      return;
-    }
-
-    const strokeColor = theme === 'dark' ? '#60a5fa' : '#1d4ed8';
-    if (!lineRef.current) {
-      lineRef.current = new mapsLib.Polyline({
-        geodesic: true,
-        strokeColor,
-        strokeOpacity: 0,
-        icons: [
-          {
-            icon: {
-              path: 'M 0,-1 0,1',
-              strokeOpacity: 0.95,
-              strokeWeight: 3,
-              scale: 3.5,
-            },
-            offset: '0',
-            repeat: '14px',
-          },
-        ],
-      });
-    } else {
-      lineRef.current.setOptions({ strokeColor });
-    }
-
-    lineRef.current.setPath(points.map((p) => p.location));
-    lineRef.current.setMap(map);
-  }, [map, mapsLib, points, theme]);
-
-  useEffect(() => {
-    return () => {
-      lineRef.current?.setMap(null);
-      lineRef.current = null;
-    };
-  }, []);
-
-  return null;
-}
-
-/**
- * Computes and renders real Google Maps routes via Routes API (`Route.computeRoutes` + `createPolylines`).
- * Reference: https://developers.google.com/maps/documentation/javascript/reference/route?utm_campaign=gmp_mcp_codeassist_v1_aistudio
- */
-function RouteController({
-  origin,
-  destination,
-  intermediates,
-  travelMode,
-  modifiers,
-  computeVersion,
-  active,
-  theme,
-  onStart,
-  onSuccess,
-  onError,
-}: {
-  origin: RouteEndpoint;
-  destination: RouteEndpoint;
-  intermediates: RouteEndpoint[];
-  travelMode: TravelModeOption;
-  modifiers: RouteModifiersState;
-  computeVersion: number;
-  active: boolean;
-  theme: ThemeMode;
-  onStart: () => void;
-  onSuccess: (info: ComputedRouteInfo) => void;
-  onError: (msg: string) => void;
-}) {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
-  const placesLib = useMapsLibrary('places');
-
-  const polylinesRef = useRef<google.maps.Polyline[]>([]);
-  const lastFetchedKeyRef = useRef<string | null>(null);
-  const inFlightRef = useRef<{ key: string; promise: ComputeRoutesPromise } | null>(null);
-
-  const originRef = useRef(origin);
-  const destinationRef = useRef(destination);
-  const intermediatesRef = useRef(intermediates);
-  const modifiersRef = useRef(modifiers);
-  const placesLibRef = useRef(placesLib);
-  const onStartRef = useRef(onStart);
-  const onSuccessRef = useRef(onSuccess);
-  const onErrorRef = useRef(onError);
-  const themeRef = useRef(theme);
-
-  useEffect(() => {
-    originRef.current = origin;
-    destinationRef.current = destination;
-    intermediatesRef.current = intermediates;
-    modifiersRef.current = modifiers;
-    placesLibRef.current = placesLib;
-    onStartRef.current = onStart;
-    onSuccessRef.current = onSuccess;
-    onErrorRef.current = onError;
-    themeRef.current = theme;
-  });
-
-  useEffect(() => {
-    const innerColor = theme === 'dark' ? '#10b981' : '#16a34a';
-    const outerColor = theme === 'dark' ? '#0f172a' : '#ffffff';
-    polylinesRef.current.forEach((poly, idx) => {
-      const isCasing = idx % 2 === 0 && polylinesRef.current.length > 1;
-      poly.setOptions({ strokeColor: isCasing ? outerColor : innerColor });
-    });
-  }, [theme]);
-
-  const originKey = serializeEndpoint(origin);
-  const destinationKey = serializeEndpoint(destination);
-  const intermediatesKey =
-    travelMode === 'TRANSIT'
-      ? ''
-      : intermediates.map(serializeEndpoint).filter(Boolean).join('|');
-  const modifiersKey =
-    travelMode === 'DRIVING'
-      ? `${modifiers.avoidHighways ? 1 : 0}${modifiers.avoidTolls ? 1 : 0}${modifiers.avoidFerries ? 1 : 0}`
-      : '000';
-
-  useEffect(() => {
-    if (!active || computeVersion === 0 || !originKey || !destinationKey) {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-      lastFetchedKeyRef.current = null;
-      inFlightRef.current = null;
-      return;
-    }
-
-    if (!map || !routesLib) return;
-
-    const requestKey = `${computeVersion}::${originKey}->${intermediatesKey}->${destinationKey}:${travelMode}:${modifiersKey}`;
-    if (lastFetchedKeyRef.current === requestKey) {
-      polylinesRef.current.forEach((p) => {
-        if (p.getMap() !== map) p.setMap(map);
-      });
-      return;
-    }
-
-    let cancelled = false;
-    let activePromise: ComputeRoutesPromise;
-
-    if (inFlightRef.current?.key === requestKey) {
-      activePromise = inFlightRef.current.promise;
-    } else {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-      lastFetchedKeyRef.current = null;
-
-      const validIntermediates =
-        travelMode === 'TRANSIT'
-          ? []
-          : intermediatesRef.current
-              .filter((wp) => serializeEndpoint(wp).length > 0)
-              .map((wp) => ({ location: toRouteWaypoint(wp, placesLibRef.current) }));
-
-      const req: google.maps.routes.ComputeRoutesRequest = {
-        origin: toRouteWaypoint(originRef.current, placesLibRef.current),
-        destination: toRouteWaypoint(destinationRef.current, placesLibRef.current),
-        ...(validIntermediates.length > 0 ? { intermediates: validIntermediates } : {}),
-        travelMode,
-        ...(travelMode === 'DRIVING'
-          ? {
-              routeModifiers: {
-                avoidHighways: modifiersRef.current.avoidHighways,
-                avoidTolls: modifiersRef.current.avoidTolls,
-                avoidFerries: modifiersRef.current.avoidFerries,
-              },
-            }
-          : {}),
-        fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'legs'],
-      };
-
-      activePromise = routesLib.Route.computeRoutes(req);
-      inFlightRef.current = { key: requestKey, promise: activePromise };
-    }
-
-    onStartRef.current();
-
-    activePromise
-      .then((response) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) inFlightRef.current = null;
-        lastFetchedKeyRef.current = requestKey;
-
-        const routes = response?.routes;
-        if (!routes || routes.length === 0) {
-          onErrorRef.current('Nie znaleziono trasy między wybranymi punktami.');
-          return;
-        }
-
-        const primaryRoute = routes[0];
-        const isDark = themeRef.current === 'dark';
-        const innerColor = isDark ? '#10b981' : '#16a34a';
-        const outerColor = isDark ? '#0f172a' : '#ffffff';
-
-        const created: google.maps.Polyline[] = [];
-        const casingPolys = primaryRoute.createPolylines();
-        const mainPolys = primaryRoute.createPolylines();
-
-        for (let i = 0; i < mainPolys.length; i += 1) {
-          const casing = casingPolys[i];
-          const main = mainPolys[i];
-          if (casing) {
-            casing.setOptions({
-              strokeColor: outerColor,
-              strokeOpacity: 0.9,
-              strokeWeight: travelMode === 'WALKING' ? 7 : 9,
-              zIndex: 10,
-            });
-            casing.setMap(map);
-            created.push(casing);
-          }
-          if (main) {
-            main.setOptions({
-              strokeColor: innerColor,
-              strokeOpacity: travelMode === 'WALKING' ? 0.85 : 0.96,
-              strokeWeight: travelMode === 'WALKING' ? 4 : 5.5,
-              zIndex: 11,
-            });
-            main.setMap(map);
-            created.push(main);
-          }
-        }
-        polylinesRef.current = created;
-
-        if (primaryRoute.viewport) {
-          map.fitBounds(primaryRoute.viewport, {
-            top: 72,
-            right: 68,
-            bottom: 56,
-            left: 48,
-          });
-        }
-
-        const { steps, waypointLocations } = extractRouteSteps(primaryRoute);
-        onSuccessRef.current({
-          distanceMeters: primaryRoute.distanceMeters ?? 0,
-          durationMillis: primaryRoute.durationMillis ?? 0,
-          steps,
-          waypointLocations,
-        });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) inFlightRef.current = null;
-        lastFetchedKeyRef.current = requestKey;
-        const isQuota = notifyIfQuotaError(err);
-        console.error('Error computing routes:', err);
-        onErrorRef.current(
-          isQuota
-            ? 'Przekroczono limit zapytań Google Maps Platform.'
-            : 'Nie udało się wyznaczyć trasy. Sprawdź adresy lub środek transportu.'
-        );
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    map,
-    routesLib,
-    active,
-    computeVersion,
-    originKey,
-    destinationKey,
-    intermediatesKey,
-    travelMode,
-    modifiersKey,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-  }, []);
-
-  return null;
-}
-
-function MapInstanceBridge({ onMapReady }: { onMapReady: (map: google.maps.Map | null) => void }) {
-  const map = useMap();
-  const callbackRef = useRef(onMapReady);
-
-  useEffect(() => {
-    callbackRef.current = onMapReady;
-  });
-
-  useEffect(() => {
-    callbackRef.current(map ?? null);
-  }, [map]);
-
-  return null;
-}
+const POI_SYMBOLS: Record<PoiCategoryId, string> = {
+  ladowarki: '⚡',
+  muzea: '🏛',
+  kina: '🎬',
+  restauracje: '🍽',
+  hotele: '🏨',
+  parkingi: 'P',
+};
 
 export function MapCanvas({
   theme,
@@ -809,28 +229,48 @@ export function MapCanvas({
   onOrderCustomCourierForCard,
   nearbyPulseActive = false,
 }: MapCanvasProps) {
-  const mapRef = useRef<google.maps.Map | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const zonesLayerRef = useRef<L.LayerGroup | null>(null);
+  const measureLayerRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const routePolylinesRef = useRef<L.Polyline[]>([]);
 
-  const handleBridgeReady = (instance: google.maps.Map | null) => {
-    mapRef.current = instance;
-    onMapReady(instance);
+  // Callbacki przez ref, żeby przebudowa pinezek nie zależała od ich tożsamości.
+  const callbacksRef = useRef({
+    onSelectVoivodeship,
+    onSelectHub,
+    onSelectVenue,
+    onSelectCourier,
+    onSelectPoi,
+    onSelectTrainingSpot,
+    onRouteStart,
+    onRouteSuccess,
+    onRouteError,
+  });
+  callbacksRef.current = {
+    onSelectVoivodeship,
+    onSelectHub,
+    onSelectVenue,
+    onSelectCourier,
+    onSelectPoi,
+    onSelectTrainingSpot,
+    onRouteStart,
+    onRouteSuccess,
+    onRouteError,
   };
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
-  const handleCameraChanged = (ev: MapCameraChangedEvent) => {
-    onCameraChange({
-      center: ev.detail.center,
-      zoom: ev.detail.zoom,
-      bounds: toBoundsLiteral(ev.detail.bounds),
-    });
-  };
-
-  const handleMapClick = (ev: MapMouseEvent) => {
-    const latLng = ev.detail.latLng;
-    if (measureMode && latLng) {
-      ev.stop();
-      onAddMeasurePoint(latLng);
-    }
-  };
+  const handleMapReady = useCallback(
+    (map: L.Map | null) => {
+      mapRef.current = map;
+      setMapInstance(map);
+      onMapReady(map);
+    },
+    [onMapReady]
+  );
 
   const visibleHubs = useMemo(
     () =>
@@ -926,338 +366,479 @@ export function MapCanvas({
     );
   }
 
+  // Warstwy Leafleta (pinezki / strefy / pomiar / trasa) tworzone raz na instancję mapy
+  useEffect(() => {
+    if (!mapInstance) return;
+    markersLayerRef.current = L.layerGroup().addTo(mapInstance);
+    zonesLayerRef.current = L.layerGroup().addTo(mapInstance);
+    measureLayerRef.current = L.layerGroup().addTo(mapInstance);
+    routeLayerRef.current = L.layerGroup().addTo(mapInstance);
+    return () => {
+      markersLayerRef.current?.remove();
+      zonesLayerRef.current?.remove();
+      measureLayerRef.current?.remove();
+      routeLayerRef.current?.remove();
+      markersLayerRef.current = null;
+      zonesLayerRef.current = null;
+      measureLayerRef.current = null;
+      routeLayerRef.current = null;
+      routePolylinesRef.current = [];
+    };
+  }, [mapInstance]);
+
+  // Pinezki: klastry województw, lokale, huby, POI, kurierzy, trening, adres, trasa A/B, pomiar, GPS
+  useEffect(() => {
+    const layer = markersLayerRef.current;
+    if (!mapInstance || !layer) return;
+    layer.clearLayers();
+    const cb = callbacksRef.current;
+
+    const addMarker = (
+      location: LatLng,
+      icon: L.DivIcon,
+      zIndex: number,
+      title: string,
+      onClick?: () => void
+    ) => {
+      const marker = L.marker([location.lat, location.lng], {
+        icon,
+        title,
+        zIndexOffset: zIndex * 100,
+        keyboard: Boolean(onClick),
+      });
+      if (onClick) marker.on('click', onClick);
+      marker.addTo(layer);
+      return marker;
+    };
+
+    // Compact metallic voivodeship cluster pins at low country zoom
+    if (visibility.venues && !showAllIndividualVenues) {
+      VOIVODESHIPS.forEach((voiv) => {
+        const count = HUBS.filter((h) => h.voivodeshipId === voiv.id).length * 3;
+        addMarker(
+          { lat: voiv.center.lat - 0.12, lng: voiv.center.lng + 0.14 },
+          divIcon(
+            `<button type="button" class="h-4.5 px-1.5 rounded-full bg-[#FFFDFA]/95 dark:bg-[#1E150F]/95 hover:border-[#B38237] text-[#3B2618] dark:text-[#F0CF89] border border-[#C89A4B]/75 font-mono tabular-nums text-[9px] font-bold shadow-xs inline-flex items-center gap-0.5 cursor-pointer transition-transform hover:scale-110">${count}</button>`,
+            30,
+            18,
+            9
+          ),
+          12,
+          `${voiv.name}: ${count} lokali — kliknij, aby przybliżyć`,
+          () => cb.onSelectVoivodeship(voiv.id)
+        );
+      });
+    }
+
+    // Sleek miniature champagne-gold teardrop pins for Breakfast Venues (Lokale MK)
+    visibleIndividualVenues.forEach((venue) => {
+      const isSelected = selectedEntity?.kind === 'venue' && selectedEntity.id === venue.id;
+      const isNearby = nearbyIds.venues.has(venue.id);
+      const width = isSelected ? 19 : isDetailedZoom ? 14 : 11;
+      const height = isSelected ? 25 : isDetailedZoom ? 18 : 14;
+      addMarker(
+        venue.location,
+        divIcon(
+          `<button type="button" aria-label="${escapeHtml(venue.name)}" class="relative flex flex-col items-center cursor-pointer transition-transform ${isSelected ? 'scale-125' : 'hover:scale-115'} ${isNearby && (nearbyPulseActive || Boolean(userLocation)) ? 'mk-pin-beacon' : ''}">${pinSvg(isSelected ? '#2B1C12' : venue.isOpen ? '#D8B26A' : '#A89B8C', isSelected ? '#F0CF89' : '#FFFDF8', isSelected ? '#F0CF89' : '#2B1C12', width, height)}</button>`,
+          width,
+          height
+        ),
+        isSelected ? 50 : isNearby ? 32 : 22,
+        `${venue.name} · ${venue.address}, ${venue.city} · ${venue.hours}`,
+        () => cb.onSelectVenue(venue)
+      );
+    });
+
+    // Sleek modern brushed espresso-bronze teardrop pins for Logistics Hubs
+    if (visibility.hubs) {
+      visibleHubs.forEach((hub) => {
+        const isSelected = selectedEntity?.kind === 'hub' && selectedEntity.id === hub.id;
+        const isCentral = hub.tier === 'central';
+        const fill = isSelected
+          ? '#B38237'
+          : corporatePinPalette && !isCentral
+            ? '#5C3D24'
+            : isCentral
+              ? '#26180F'
+              : '#3F2A1A';
+        const width = isSelected ? 22 : isCentral ? 17 : isDetailedZoom ? 15 : 12;
+        const height = Math.round(width * 1.3);
+        const labelHtml = isSelected
+          ? `<span class="mb-0.5 px-2 py-0.5 rounded-full bg-[#261A11] text-[#F5E0B0] border border-[#D8B26A]/70 text-[9.5px] font-bold shadow-sm whitespace-nowrap pointer-events-none">${escapeHtml(hub.city)}</span>`
+          : '';
+        const totalHeight = height + (isSelected ? 24 : 0);
+        addMarker(
+          hub.location,
+          divIcon(
+            `<div class="relative flex flex-col items-center">${labelHtml}<button type="button" aria-label="${escapeHtml(hub.name)}" class="cursor-pointer transition-transform ${isSelected ? 'scale-115' : 'hover:scale-120'}">${pinSvg(fill, isCentral || isSelected ? '#F0CF89' : '#FDF8EE', isSelected ? '#FFFDF8' : '#E8C57B', width, height)}</button></div>`,
+            isSelected ? 90 : width,
+            totalHeight
+          ),
+          isSelected ? 52 : isCentral ? 36 : 26,
+          `${hub.code} — ${hub.name} · ${hub.address}, ${hub.city} (${hub.hours})`,
+          () => cb.onSelectHub(hub)
+        );
+      });
+    }
+
+    // Minimalist bronze POI pins (only when user enables a POI layer)
+    visiblePois.forEach((poi) => {
+      const isFocused = activeInfoCard?.kind === 'poi' && activeInfoCard.poi.id === poi.id;
+      addMarker(
+        poi.location,
+        divIcon(
+          `<button type="button" aria-label="${escapeHtml(poi.label)}" class="w-5 h-5 rounded-full border flex items-center justify-center shadow-sm transition-transform cursor-pointer text-[9px] font-bold ${isFocused ? 'mk-gold-btn scale-120 border-white' : 'bg-[#FFFDFA] dark:bg-[#1C140F] text-[#7A5219] dark:text-[#E2C17A] border-[#C89A4B] hover:scale-115'}">${POI_SYMBOLS[poi.type]}</button>`,
+          20,
+          20,
+          10
+        ),
+        isFocused ? 51 : 24,
+        `${poi.label} — ${poi.subtitle}`,
+        () => cb.onSelectPoi?.(poi)
+      );
+    });
+
+    // Subtle compact Express Courier markers (with pulse on nearby / active)
+    visibleCouriers.forEach((courier) => {
+      const isSelected = selectedEntity?.kind === 'courier' && selectedEntity.id === courier.id;
+      const isNearby = nearbyIds.couriers.has(courier.id);
+      const showBadge = isDetailedZoom || isSelected || isNearby;
+      if (!showBadge && camera.zoom < 7.2) return;
+      const html = showBadge
+        ? `<button type="button" aria-label="Kurier ${escapeHtml(courier.code)}" class="relative w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center shadow-sm transition-transform cursor-pointer text-[9px] ${liveCouriersRunning && (isNearby || isSelected) ? 'courier-pulse' : ''} ${isSelected ? 'bg-[#261A11] text-[#F5D68E] border-[#F0CF89] scale-125' : courier.status === 'Dostępny' ? 'bg-[#2D4F3C] text-[#F3E2BC] border-white hover:scale-115' : 'bg-[#7A5219] text-[#FFF8E8] border-white hover:scale-115'}">${courier.carriesWaterCrates ? '🚚' : '🚲'}</button>`
+        : `<button type="button" aria-label="Kurier ${escapeHtml(courier.code)}" class="w-2 h-2 rounded-full bg-[#B38237] border border-white/90 shadow-2xs cursor-pointer hover:scale-150 transition-transform"></button>`;
+      addMarker(
+        courier.location,
+        divIcon(html, showBadge ? 20 : 8, showBadge ? 20 : 8, showBadge ? 10 : 4),
+        isSelected ? 54 : isNearby ? 38 : 28,
+        `${courier.code} · ${courier.name} (${courier.vehicle} — ${courier.status})`,
+        () => cb.onSelectCourier(courier)
+      );
+    });
+
+    // Outdoor training & running spots (Trening Plener, dane własne z data/poi.ts)
+    trainingSpots.forEach((spot) => {
+      const isSelected =
+        selectedTrainingSpotId === spot.id ||
+        (activeInfoCard?.kind === 'training' && activeInfoCard.spot.id === spot.id);
+      const width = isSelected ? 21 : 16;
+      const height = isSelected ? 27 : 21;
+      const labelHtml = isSelected
+        ? `<span class="mb-0.5 px-2 py-0.5 rounded-full mk-gold-btn text-[9.5px] font-bold shadow-md whitespace-nowrap max-w-[150px] truncate">${escapeHtml(spot.name)}</span>`
+        : '';
+      addMarker(
+        spot.location,
+        divIcon(
+          `<button type="button" aria-label="Miejsce treningowe: ${escapeHtml(spot.name)}" class="group relative flex flex-col items-center cursor-pointer transition-transform ${isSelected ? 'scale-115 mk-pin-beacon' : 'hover:scale-115'}">${labelHtml}${pinSvg(isSelected ? '#1E5B3E' : '#2C6E4E', isSelected ? '#F4D898' : '#FFFDF8', '#F4D898', width, height)}</button>`,
+          isSelected ? 150 : width,
+          height + (isSelected ? 24 : 0)
+        ),
+        isSelected ? 58 : 46,
+        `${spot.name} · ${spot.categoryLabel} (${formatDistance(spot.distanceMeters)})`,
+        () => cb.onSelectTrainingSpot?.(spot)
+      );
+    });
+
+    // Customer address coverage pin
+    if (coveragePin && activeInfoCard?.kind !== 'training') {
+      addMarker(
+        coveragePin.location,
+        divIcon(
+          `<div class="px-1.5 py-0.5 rounded-full bg-[#261A11] text-[#F5E0B0] text-[9.5px] font-semibold shadow-md border border-[#E5C785]/70 whitespace-nowrap">~${coveragePin.estimatedEtaMinutes} min</div>`,
+          54,
+          20,
+          10
+        ),
+        55,
+        `Adres dostawy: ${coveragePin.addressLabel}`
+      );
+    }
+
+    // Route waypoint markers (A, 1..n, B)
+    if (routeActive && routeInfo) {
+      routeInfo.waypointLocations.forEach((loc, idx, arr) => {
+        const label = idx === 0 ? 'A' : idx === arr.length - 1 ? 'B' : String(idx);
+        const isStart = idx === 0;
+        const isEnd = idx === arr.length - 1;
+        addMarker(
+          loc,
+          divIcon(
+            `<div class="w-6 h-6 rounded-full border-2 border-white shadow-md font-mono text-[11px] font-bold flex items-center justify-center ${isStart ? 'bg-[#B38237] text-[#FFFBF2]' : isEnd ? 'bg-[#261A11] text-[#F0CF89]' : 'bg-[#FFFDFA] text-[#261A11] border-[#B38237]'}">${label}</div>`,
+            24,
+            24,
+            12
+          ),
+          58,
+          isStart ? 'Start' : isEnd ? 'Cel' : `Przystanek ${idx}`
+        );
+      });
+    }
+
+    // Distance measurement markers
+    measurePoints.forEach((pt, idx) => {
+      addMarker(
+        pt.location,
+        divIcon(
+          `<div class="w-3 h-3 rounded-full bg-[#FFFDFA] border-[2.5px] border-[#B38237] shadow-sm"></div>`,
+          12,
+          12,
+          6
+        ),
+        59,
+        `Punkt ${idx + 1}`
+      );
+    });
+
+    // User geolocation dot with smooth concentric gold localization radar animation
+    if (userLocation) {
+      addMarker(
+        userLocation,
+        divIcon(
+          `<div class="relative w-4 h-4 flex items-center justify-center"><span class="mk-radar-ring" aria-hidden="true"></span><span class="mk-radar-ring mk-radar-ring-delay" aria-hidden="true"></span><span class="relative z-10 w-3.5 h-3.5 rounded-full bg-[#261A11] border-[2.5px] border-[#F0CF89] shadow-md"></span></div>`,
+          16,
+          16,
+          8
+        ),
+        60,
+        'Twoja lokalizacja GPS'
+      );
+    }
+  }, [
+    mapInstance,
+    visibility.venues,
+    visibility.hubs,
+    showAllIndividualVenues,
+    visibleIndividualVenues,
+    visibleHubs,
+    visiblePois,
+    visibleCouriers,
+    trainingSpots,
+    selectedTrainingSpotId,
+    activeInfoCard,
+    coveragePin,
+    routeActive,
+    routeInfo,
+    measurePoints,
+    userLocation,
+    selectedEntity,
+    nearbyIds,
+    nearbyPulseActive,
+    isDetailedZoom,
+    corporatePinPalette,
+    liveCouriersRunning,
+    camera.zoom,
+  ]);
+
+  // Strefy dostaw: okręgi hubów i lokali (L.circle)
+  useEffect(() => {
+    const layer = zonesLayerRef.current;
+    if (!mapInstance || !layer) return;
+    layer.clearLayers();
+
+    const hubStroke = theme === 'dark' ? '#60a5fa' : '#1d4ed8';
+    const venueStroke = theme === 'dark' ? '#34d399' : '#047857';
+    const addCircle = (
+      location: LatLng,
+      radius: number,
+      color: string,
+      strokeOpacity: number,
+      weight: number,
+      fillOpacity: number
+    ) => {
+      L.circle([location.lat, location.lng], {
+        radius,
+        color,
+        opacity: strokeOpacity,
+        weight,
+        fillColor: color,
+        fillOpacity,
+        interactive: false,
+      }).addTo(layer);
+    };
+
+    if (visibility.zones) {
+      const targetHubs = selectedVoivodeshipId
+        ? HUBS.filter((h) => h.voivodeshipId === selectedVoivodeshipId)
+        : HUBS;
+      targetHubs.forEach((hub) =>
+        addCircle(hub.location, hub.deliveryRadiusMeters, hubStroke, selectedVoivodeshipId ? 0.55 : 0.35, 1.25, selectedVoivodeshipId ? 0.08 : 0.05)
+      );
+      if (selectedVoivodeshipId || camera.zoom >= 10) {
+        const targetVenues = selectedVoivodeshipId
+          ? BREAKFAST_VENUES.filter((v) => v.voivodeshipId === selectedVoivodeshipId)
+          : BREAKFAST_VENUES;
+        targetVenues.forEach((venue) =>
+          addCircle(venue.location, venue.deliveryRadiusMeters, venueStroke, 0.45, 1, 0.07)
+        );
+      }
+    } else if (selectedEntity?.kind === 'hub') {
+      const hub = HUB_BY_ID[selectedEntity.id];
+      if (hub) addCircle(hub.location, hub.deliveryRadiusMeters, hubStroke, 0.7, 1.5, 0.1);
+    } else if (selectedEntity?.kind === 'venue') {
+      const venue = VENUE_BY_ID[selectedEntity.id];
+      if (venue) addCircle(venue.location, venue.deliveryRadiusMeters, venueStroke, 0.75, 1.5, 0.12);
+    }
+  }, [mapInstance, visibility.zones, selectedVoivodeshipId, selectedEntity, camera.zoom, theme]);
+
+  // Linia pomiaru odległości (L.polyline, przerywana)
+  useEffect(() => {
+    const layer = measureLayerRef.current;
+    if (!mapInstance || !layer) return;
+    layer.clearLayers();
+    if (measurePoints.length < 2) return;
+    L.polyline(
+      measurePoints.map((p) => [p.location.lat, p.location.lng] as [number, number]),
+      {
+        color: theme === 'dark' ? '#60a5fa' : '#1d4ed8',
+        weight: 3,
+        opacity: 0.95,
+        dashArray: '2 8',
+        lineCap: 'round',
+        interactive: false,
+      }
+    ).addTo(layer);
+  }, [mapInstance, measurePoints, theme]);
+
+  // Trasa OSRM: geometria + kroki, rysowana jako linia z obwódką
+  const originKey = serializeEndpoint(routeOrigin);
+  const destinationKey = serializeEndpoint(routeDestination);
+  const intermediatesKey =
+    routeTravelMode === 'TRANSIT'
+      ? ''
+      : routeIntermediates.map(serializeEndpoint).filter(Boolean).join('|');
+  const modifiersKey =
+    routeTravelMode === 'DRIVING'
+      ? `${routeModifiers.avoidHighways ? 1 : 0}${routeModifiers.avoidTolls ? 1 : 0}${routeModifiers.avoidFerries ? 1 : 0}`
+      : '000';
+  const routeEndpointsRef = useRef({ routeOrigin, routeDestination, routeIntermediates, routeModifiers });
+  routeEndpointsRef.current = { routeOrigin, routeDestination, routeIntermediates, routeModifiers };
+
+  useEffect(() => {
+    const layer = routeLayerRef.current;
+    if (!mapInstance || !layer) return;
+    if (!routeActive || routeComputeVersion === 0 || !originKey || !destinationKey) {
+      layer.clearLayers();
+      routePolylinesRef.current = [];
+      return;
+    }
+
+    let cancelled = false;
+    const { routeOrigin: origin, routeDestination: destination, routeIntermediates: intermediates, routeModifiers: modifiers } =
+      routeEndpointsRef.current;
+    callbacksRef.current.onRouteStart();
+
+    const resolveEndpoint = async (ep: RouteEndpoint): Promise<LatLng | null> =>
+      ep.location ?? (ep.label.trim() ? geocodeAddress(ep.label.trim()) : null);
+
+    void (async () => {
+      try {
+        const validIntermediates =
+          routeTravelMode === 'TRANSIT'
+            ? []
+            : intermediates.filter((wp) => serializeEndpoint(wp).length > 0);
+        const points = await Promise.all(
+          [origin, ...validIntermediates, destination].map(resolveEndpoint)
+        );
+        if (cancelled) return;
+        if (points.some((p) => !p)) {
+          callbacksRef.current.onRouteError(
+            'Nie udało się ustalić współrzędnych adresu (OpenStreetMap). Wybierz adres z podpowiedzi.'
+          );
+          return;
+        }
+        const exclude: string[] = [];
+        if (routeTravelMode === 'DRIVING') {
+          if (modifiers.avoidHighways) exclude.push('motorway');
+          if (modifiers.avoidTolls) exclude.push('toll');
+          if (modifiers.avoidFerries) exclude.push('ferry');
+        }
+        const route = await computeRoutePoints(points as LatLng[], {
+          profile: osrmProfileForTravelMode(routeTravelMode),
+          exclude,
+        });
+        if (cancelled) return;
+
+        layer.clearLayers();
+        const isDark = themeRef.current === 'dark';
+        const latLngs = route.line.map((p) => [p.lat, p.lng] as [number, number]);
+        const casing = L.polyline(latLngs, {
+          color: isDark ? '#0f172a' : '#ffffff',
+          weight: routeTravelMode === 'WALKING' ? 7 : 9,
+          opacity: 0.9,
+          interactive: false,
+        }).addTo(layer);
+        const main = L.polyline(latLngs, {
+          color: isDark ? '#10b981' : '#16a34a',
+          weight: routeTravelMode === 'WALKING' ? 4 : 5.5,
+          opacity: routeTravelMode === 'WALKING' ? 0.85 : 0.96,
+          interactive: false,
+        }).addTo(layer);
+        routePolylinesRef.current = [casing, main];
+
+        if (latLngs.length > 1) {
+          mapInstance.fitBounds(L.latLngBounds(latLngs), {
+            paddingTopLeft: [48, 72],
+            paddingBottomRight: [68, 56],
+          });
+        }
+        callbacksRef.current.onRouteSuccess({
+          distanceMeters: route.distanceMeters,
+          durationMillis: route.durationMillis,
+          steps: route.steps,
+          waypointLocations:
+            route.waypointLocations.length > 0
+              ? route.waypointLocations
+              : (points as LatLng[]),
+        });
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Error computing OSRM route:', err);
+        callbacksRef.current.onRouteError(
+          'Nie udało się wyznaczyć trasy (OSRM). Sprawdź adresy lub środek transportu.'
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mapInstance,
+    routeActive,
+    routeComputeVersion,
+    originKey,
+    destinationKey,
+    intermediatesKey,
+    routeTravelMode,
+    modifiersKey,
+  ]);
+
+  // Przemalowanie trasy przy zmianie motywu
+  useEffect(() => {
+    const [casing, main] = routePolylinesRef.current;
+    casing?.setStyle({ color: theme === 'dark' ? '#0f172a' : '#ffffff' });
+    main?.setStyle({ color: theme === 'dark' ? '#10b981' : '#16a34a' });
+  }, [theme]);
+
   return (
     <div
       className={`relative flex-1 h-full min-h-0 w-full bg-slate-100 dark:bg-slate-950 ${
         measureMode ? 'cursor-crosshair' : ''
       }`}
     >
-      <GoogleMap
-        defaultCenter={POLAND_CENTER}
-        defaultZoom={POLAND_ZOOM}
-        mapId="DEMO_MAP_ID"
-        mapTypeId={mapType}
-        colorScheme={theme === 'dark' ? 'DARK' : 'LIGHT'}
-        gestureHandling="greedy"
-        disableDefaultUI={true}
-        clickableIcons={false}
-        onCameraChanged={handleCameraChanged}
-        onClick={handleMapClick}
-        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-        className="w-full h-full"
-      >
-        <MapInstanceBridge onMapReady={handleBridgeReady} />
-        <NativeLayersController layers={layers} />
-        <DeliveryZonesController
-          showZones={visibility.zones}
-          selectedVoivodeshipId={selectedVoivodeshipId}
-          selectedEntity={selectedEntity}
-          zoom={camera.zoom}
-          theme={theme}
-        />
-        <MeasurePolylineController points={measurePoints} theme={theme} />
-        <RouteController
-          origin={routeOrigin}
-          destination={routeDestination}
-          intermediates={routeIntermediates}
-          travelMode={routeTravelMode}
-          modifiers={routeModifiers}
-          computeVersion={routeComputeVersion}
-          active={routeActive}
-          theme={theme}
-          onStart={onRouteStart}
-          onSuccess={onRouteSuccess}
-          onError={onRouteError}
-        />
-
-        {/* Compact metallic voivodeship cluster pins at low country zoom */}
-        {visibility.venues &&
-          !showAllIndividualVenues &&
-          VOIVODESHIPS.map((voiv) => {
-            const count = HUBS.filter((h) => h.voivodeshipId === voiv.id).length * 3;
-            return (
-              <AdvancedMarker
-                key={`cluster-${voiv.id}`}
-                position={{ lat: voiv.center.lat - 0.12, lng: voiv.center.lng + 0.14 }}
-                zIndex={12}
-                title={`${voiv.name}: ${count} lokali — kliknij, aby przybliżyć`}
-                onClick={() => onSelectVoivodeship(voiv.id)}
-              >
-                <button
-                  type="button"
-                  className="h-4.5 px-1.5 rounded-full bg-[#FFFDFA]/95 dark:bg-[#1E150F]/95 hover:border-[#B38237] text-[#3B2618] dark:text-[#F0CF89] border border-[#C89A4B]/75 font-mono tabular-nums text-[9px] font-bold shadow-xs inline-flex items-center gap-0.5 cursor-pointer transition-transform hover:scale-110"
-                >
-                  {count}
-                </button>
-              </AdvancedMarker>
-            );
-          })}
-
-        {/* Sleek miniature champagne-gold teardrop pins for Breakfast Venues (Lokale MK) */}
-        {visibleIndividualVenues.map((venue) => {
-          const isSelected =
-            selectedEntity?.kind === 'venue' && selectedEntity.id === venue.id;
-          const isNearby = nearbyIds.venues.has(venue.id);
-          return (
-            <AdvancedMarker
-              key={venue.id}
-              position={venue.location}
-              zIndex={isSelected ? 50 : isNearby ? 32 : 22}
-              title={`${venue.name} · ${venue.address}, ${venue.city} · ${venue.hours}`}
-              onClick={() => onSelectVenue(venue)}
-            >
-              <button
-                type="button"
-                aria-label={venue.name}
-                className={`relative -translate-y-1 flex flex-col items-center cursor-pointer transition-transform ${
-                  isSelected ? 'scale-125' : 'hover:scale-115'
-                } ${isNearby && (nearbyPulseActive || Boolean(userLocation)) ? 'mk-pin-beacon' : ''}`}
-              >
-                <ModernPinSvg
-                  fill={isSelected ? '#2B1C12' : venue.isOpen ? '#D8B26A' : '#A89B8C'}
-                  stroke={isSelected ? '#F0CF89' : '#FFFDF8'}
-                  core={isSelected ? '#F0CF89' : '#2B1C12'}
-                  width={isSelected ? 19 : isDetailedZoom ? 14 : 11}
-                  height={isSelected ? 25 : isDetailedZoom ? 18 : 14}
-                />
-              </button>
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Sleek modern brushed espresso-bronze teardrop pins for Logistics Hubs */}
-        {visibility.hubs &&
-          visibleHubs.map((hub) => {
-            const isSelected =
-              selectedEntity?.kind === 'hub' && selectedEntity.id === hub.id;
-            const isCentral = hub.tier === 'central';
-            const fill = isSelected
-              ? '#B38237'
-              : corporatePinPalette && !isCentral
-                ? '#5C3D24'
-                : isCentral
-                  ? '#26180F'
-                  : '#3F2A1A';
-            const width = isSelected ? 22 : isCentral ? 17 : isDetailedZoom ? 15 : 12;
-            const height = Math.round(width * 1.3);
-
-            return (
-              <AdvancedMarker
-                key={hub.id}
-                position={hub.location}
-                zIndex={isSelected ? 52 : isCentral ? 36 : 26}
-                title={`${hub.code} — ${hub.name} · ${hub.address}, ${hub.city} (${hub.hours})`}
-                onClick={() => onSelectHub(hub)}
-              >
-                <div className="relative flex flex-col items-center -translate-y-1">
-                  {isSelected && (
-                    <span className="mb-0.5 px-2 py-0.5 rounded-full bg-[#261A11] text-[#F5E0B0] border border-[#D8B26A]/70 text-[9.5px] font-bold shadow-sm whitespace-nowrap pointer-events-none">
-                      {hub.city}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={hub.name}
-                    className={`cursor-pointer transition-transform ${
-                      isSelected ? 'scale-115' : 'hover:scale-120'
-                    }`}
-                  >
-                    <ModernPinSvg
-                      fill={fill}
-                      stroke={isCentral || isSelected ? '#F0CF89' : '#FDF8EE'}
-                      core={isSelected ? '#FFFDF8' : '#E8C57B'}
-                      width={width}
-                      height={height}
-                    />
-                  </button>
-                </div>
-              </AdvancedMarker>
-            );
-          })}
-
-        {/* Minimalist bronze POI pins (only when user enables a POI layer) */}
-        {visiblePois.map((poi) => {
-          const PoiIcon =
-            poi.type === 'ladowarki'
-              ? Zap
-              : poi.type === 'muzea'
-                ? Landmark
-                : poi.type === 'kina'
-                  ? Clapperboard
-                  : poi.type === 'restauracje'
-                    ? Utensils
-                    : poi.type === 'hotele'
-                      ? BedDouble
-                      : ParkingSquare;
-          const isFocused = activeInfoCard?.kind === 'poi' && activeInfoCard.poi.id === poi.id;
-          return (
-            <AdvancedMarker
-              key={poi.id}
-              position={poi.location}
-              zIndex={isFocused ? 51 : 24}
-              title={`${poi.label} — ${poi.subtitle}`}
-              onClick={() => onSelectPoi?.(poi)}
-            >
-              <button
-                type="button"
-                aria-label={poi.label}
-                className={`w-5 h-5 rounded-full border flex items-center justify-center shadow-sm transition-transform cursor-pointer ${
-                  isFocused
-                    ? 'mk-gold-btn scale-120 border-white'
-                    : 'bg-[#FFFDFA] dark:bg-[#1C140F] text-[#7A5219] dark:text-[#E2C17A] border-[#C89A4B] hover:scale-115'
-                }`}
-              >
-                <PoiIcon className="w-2.5 h-2.5" aria-hidden="true" />
-              </button>
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Subtle compact Express Courier markers (with pulse on nearby / active) */}
-        {visibleCouriers.map((courier) => {
-          const isSelected =
-            selectedEntity?.kind === 'courier' && selectedEntity.id === courier.id;
-          const isNearby = nearbyIds.couriers.has(courier.id);
-          const showBadge = isDetailedZoom || isSelected || isNearby;
-          if (!showBadge && camera.zoom < 7.2) return null;
-          return (
-            <AdvancedMarker
-              key={courier.id}
-              position={courier.location}
-              zIndex={isSelected ? 54 : isNearby ? 38 : 28}
-              title={`${courier.code} · ${courier.name} (${courier.vehicle} — ${courier.status})`}
-              onClick={() => onSelectCourier(courier)}
-            >
-              {showBadge ? (
-                <button
-                  type="button"
-                  aria-label={`Kurier ${courier.code}`}
-                  className={`relative w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center shadow-sm transition-transform cursor-pointer ${
-                    liveCouriersRunning && (isNearby || isSelected) ? 'courier-pulse' : ''
-                  } ${
-                    isSelected
-                      ? 'bg-[#261A11] text-[#F5D68E] border-[#F0CF89] scale-125'
-                      : courier.status === 'Dostępny'
-                        ? 'bg-[#2D4F3C] text-[#F3E2BC] border-white hover:scale-115'
-                        : 'bg-[#7A5219] text-[#FFF8E8] border-white hover:scale-115'
-                  }`}
-                >
-                  {courier.carriesWaterCrates ? (
-                    <Truck className="w-2.5 h-2.5" aria-hidden="true" />
-                  ) : (
-                    <Bike className="w-2.5 h-2.5" aria-hidden="true" />
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={`Kurier ${courier.code}`}
-                  className="w-2 h-2 rounded-full bg-[#B38237] border border-white/90 shadow-2xs cursor-pointer hover:scale-150 transition-transform"
-                />
-              )}
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Discovered outdoor training & running spots (Trening Plener) — small modern pin, label only when selected */}
-        {trainingSpots.map((spot) => {
-          const isSelected =
-            selectedTrainingSpotId === spot.id ||
-            (activeInfoCard?.kind === 'training' && activeInfoCard.spot.id === spot.id);
-          return (
-            <AdvancedMarker
-              key={`train-${spot.id}`}
-              position={spot.location}
-              zIndex={isSelected ? 58 : 46}
-              title={`${spot.name} · ${spot.categoryLabel} (${formatDistance(spot.distanceMeters)})`}
-              onClick={() => onSelectTrainingSpot?.(spot)}
-            >
-              <button
-                type="button"
-                aria-label={`Miejsce treningowe: ${spot.name}`}
-                className={`group relative -translate-y-1 flex flex-col items-center cursor-pointer transition-transform ${
-                  isSelected ? 'scale-115 mk-pin-beacon' : 'hover:scale-115'
-                }`}
-              >
-                {isSelected && (
-                  <span className="mb-0.5 px-2 py-0.5 rounded-full mk-gold-btn text-[9.5px] font-bold shadow-md whitespace-nowrap max-w-[150px] truncate">
-                    {spot.name}
-                  </span>
-                )}
-                <ModernPinSvg
-                  fill={isSelected ? '#1E5B3E' : '#2C6E4E'}
-                  stroke={isSelected ? '#F4D898' : '#FFFDF8'}
-                  core="#F4D898"
-                  width={isSelected ? 21 : 16}
-                  height={isSelected ? 27 : 21}
-                />
-              </button>
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Customer address coverage pin */}
-        {coveragePin && activeInfoCard?.kind !== 'training' && (
-          <AdvancedMarker
-            position={coveragePin.location}
-            zIndex={55}
-            title={`Adres dostawy: ${coveragePin.addressLabel}`}
-          >
-            <div className="px-1.5 py-0.5 rounded-full bg-[#261A11] text-[#F5E0B0] text-[9.5px] font-semibold shadow-md border border-[#E5C785]/70 whitespace-nowrap">
-              ~{coveragePin.estimatedEtaMinutes} min
-            </div>
-          </AdvancedMarker>
-        )}
-
-        {/* Route waypoint markers (A, 1..n, B) */}
-        {routeActive &&
-          routeInfo?.waypointLocations.map((loc, idx, arr) => {
-            const label = idx === 0 ? 'A' : idx === arr.length - 1 ? 'B' : String(idx);
-            const isStart = idx === 0;
-            const isEnd = idx === arr.length - 1;
-            return (
-              <AdvancedMarker
-                key={`wp-${idx}-${loc.lat}-${loc.lng}`}
-                position={loc}
-                zIndex={58}
-                title={isStart ? 'Start' : isEnd ? 'Cel' : `Przystanek ${idx}`}
-              >
-                <div
-                  className={`w-6 h-6 rounded-full border-2 border-white shadow-md font-mono text-[11px] font-bold flex items-center justify-center ${
-                    isStart
-                      ? 'bg-[#B38237] text-[#FFFBF2]'
-                      : isEnd
-                        ? 'bg-[#261A11] text-[#F0CF89]'
-                        : 'bg-[#FFFDFA] text-[#261A11] border-[#B38237]'
-                  }`}
-                >
-                  {label}
-                </div>
-              </AdvancedMarker>
-            );
-          })}
-
-        {/* Distance measurement markers */}
-        {measurePoints.map((pt, idx) => (
-          <AdvancedMarker key={pt.id} position={pt.location} zIndex={59}>
-            <div
-              className="w-3 h-3 rounded-full bg-[#FFFDFA] border-[2.5px] border-[#B38237] shadow-sm"
-              title={`Punkt ${idx + 1}`}
-            />
-          </AdvancedMarker>
-        ))}
-
-        {/* User geolocation dot with smooth concentric gold localization radar animation */}
-        {userLocation && (
-          <AdvancedMarker position={userLocation} zIndex={60} title="Twoja lokalizacja GPS">
-            <div className="relative w-4 h-4 flex items-center justify-center">
-              <span className="mk-radar-ring" aria-hidden="true" />
-              <span className="mk-radar-ring mk-radar-ring-delay" aria-hidden="true" />
-              <span className="relative z-10 w-3.5 h-3.5 rounded-full bg-[#261A11] border-[2.5px] border-[#F0CF89] shadow-md" />
-            </div>
-          </AdvancedMarker>
-        )}
-      </GoogleMap>
+      <MapLeaflet
+        center={camera.center}
+        zoom={camera.zoom}
+        theme={theme}
+        mapType={mapType}
+        layers={layers}
+        onReady={handleMapReady}
+        onCameraChange={onCameraChange}
+        onMapClick={(location) => {
+          if (measureMode) onAddMeasurePoint(location);
+        }}
+        className="mk-leaflet w-full h-full"
+      />
 
       {/* Top-left floating bar: Sidebar toggle + Expandable Location Dropdown + Layer toggles */}
       <div className="absolute top-3 left-3 right-16 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
@@ -1590,7 +1171,7 @@ export function MapCanvas({
               type="button"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.setZoom(Math.min(20, (m.getZoom() ?? POLAND_ZOOM) + 1));
+                if (m) m.setZoom(Math.min(19, (m.getZoom() ?? POLAND_ZOOM) + 1));
               }}
               title="Przybliż"
               aria-label="Przybliż mapę"
@@ -1619,7 +1200,7 @@ export function MapCanvas({
               type="button"
               onClick={() => {
                 const m = mapRef.current;
-                if (m) m.setZoom(Math.min(20, (m.getZoom() ?? POLAND_ZOOM) + 1));
+                if (m) m.setZoom(Math.min(19, (m.getZoom() ?? POLAND_ZOOM) + 1));
               }}
               title="Przybliż"
               aria-label="Przybliż mapę"
@@ -1714,7 +1295,7 @@ export function MapCanvas({
         </div>
       )}
 
-      {/* Bottom-left floating info above Google logo (keeps Google logo & terms fully clear) */}
+      {/* Bottom-left floating info above OSM attribution (keeps attribution fully clear) */}
       {showBottomEtaCard ? (
         <div className="absolute bottom-8 left-3 right-3 sm:right-auto sm:w-80 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3 shadow-lg pointer-events-auto">
           <div className="flex items-center justify-between gap-2">

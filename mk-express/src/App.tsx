@@ -1,7 +1,7 @@
+import type { LatLng, AddressPrediction } from './types/geo';
+import type L from 'leaflet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import {
-  AlertTriangle,
   ArrowLeft,
   Bike,
   Building2,
@@ -119,14 +119,11 @@ import {
   loadCart,
   loadOrders,
   loadSubscriptions,
-  notifyIfQuotaError,
   ORDERS_STORAGE_KEY,
   saveJson,
   SUBS_STORAGE_KEY,
-  toLatLngLiteral,
 } from './utils/geo';
 
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
 const THEME_KEY_V2 = 'mk_express_theme_v2';
 const FAVORITES_STORAGE_KEY = 'mk_express_favorites_v1';
 
@@ -183,7 +180,6 @@ function AppWorkspace() {
   const [sessionMode, setSessionMode] = useState<'guest' | 'member' | null>(null);
   const [loginLang, setLoginLang] = useState<'pl' | 'en'>('pl');
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
 
   const [workspace, setWorkspace] = useState<AppWorkspaceMode>('hub');
   const [activeBrand, setActiveBrand] = useState<'express' | 'sport' | 'fit'>('express');
@@ -203,9 +199,9 @@ function AppWorkspace() {
   const [customCourierPrefill, setCustomCourierPrefill] = useState<{
     pickupName?: string;
     pickupAddress?: string;
-    pickupLocation?: google.maps.LatLngLiteral;
+    pickupLocation?: LatLng;
     deliveryLabel?: string;
-    deliveryLocation?: google.maps.LatLngLiteral;
+    deliveryLocation?: LatLng;
   }>({});
 
   // Ordering & address state (no Dom/Biuro presets)
@@ -213,7 +209,7 @@ function AppWorkspace() {
   const [selectedLocalId, setSelectedLocalId] = useState<string>(() => `hub:${HUBS[0].id}`);
   const [deliveryAddress, setDeliveryAddress] = useState<{
     label: string;
-    location?: google.maps.LatLngLiteral;
+    location?: LatLng;
   }>({ label: '' });
 
   const [favorites, setFavorites] = useState<string[]>(getInitialFavorites);
@@ -234,7 +230,7 @@ function AppWorkspace() {
     center: POLAND_CENTER,
     zoom: POLAND_ZOOM,
   });
-  const mapRef = useRef<google.maps.Map | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [mapType, setMapType] = useState<MapTypeOption>('roadmap');
@@ -263,10 +259,10 @@ function AppWorkspace() {
   const [orders, setOrders] = useState<ExpressOrder[]>(loadOrders);
 
   const [coverage, setCoverage] = useState<DeliveryCoverageResult | null>(null);
-  const [userLocation, setUserLocation] = useState<google.maps.LatLngLiteral | null>(null);
+  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [isLocating, setIsLocating] = useState(false);
 
-  // Real Google Places (New) search for running & outdoor workout places (Trening Plener)
+  // Miejsca treningowe z danych własnych (data/poi.ts) — bez Google Places
   const {
     spots: trainingSpots,
     isSearching: isSearchingTraining,
@@ -325,12 +321,6 @@ function AppWorkspace() {
   }, [theme]);
 
   useEffect(() => {
-    const onQuota = () => setQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
-  }, []);
-
-  useEffect(() => {
     saveJson(CART_STORAGE_KEY, cart);
   }, [cart]);
 
@@ -371,16 +361,17 @@ function AppWorkspace() {
     return () => window.clearInterval(interval);
   }, [liveCouriersRunning]);
 
-  const handleMapReady = useCallback((map: google.maps.Map | null) => {
+  const handleMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
   }, []);
 
-  const focusMap = useCallback((location: google.maps.LatLngLiteral, zoom?: number) => {
+  const focusMap = useCallback((location: LatLng, zoom?: number) => {
     const map = mapRef.current;
     if (map) {
-      map.panTo(location);
       if (typeof zoom === 'number') {
-        map.setZoom(zoom);
+        map.setView([location.lat, location.lng], zoom);
+      } else {
+        map.panTo([location.lat, location.lng]);
       }
     }
   }, []);
@@ -484,45 +475,33 @@ function AppWorkspace() {
 
   const resolvePlacePrediction = useCallback(
     async (
-      prediction: google.maps.places.PlacePrediction,
+      prediction: AddressPrediction,
       resetSession: () => void
     ): Promise<{
       label: string;
-      location?: google.maps.LatLngLiteral;
+      location?: LatLng;
       placeId?: string;
       nearestHubId?: string;
     }> => {
-      const fallbackLabel = prediction.text?.toString() ?? '';
-      try {
-        const place = prediction.toPlace();
-        await place.fetchFields({
-          fields: ['id', 'displayName', 'formattedAddress', 'location'],
-        });
-        resetSession();
-        const loc = toLatLngLiteral(place.location) ?? undefined;
-        const label = place.formattedAddress || place.displayName || fallbackLabel;
-        const nearestHubId = loc
-          ? findNearestCoverage(label, loc, couriers).nearestHub.id
-          : undefined;
-        return {
-          label,
-          location: loc,
-          placeId: place.id ?? prediction.placeId,
-          nearestHubId,
-        };
-      } catch (err) {
-        resetSession();
-        notifyIfQuotaError(err);
-        showToast('Nie udało się pobrać szczegółów adresu z Google Places.');
-        return { label: fallbackLabel, placeId: prediction.placeId };
-      }
+      resetSession();
+      const loc = prediction.location;
+      const label = prediction.label;
+      const nearestHubId = loc
+        ? findNearestCoverage(label, loc, couriers).nearestHub.id
+        : undefined;
+      return {
+        label,
+        location: loc,
+        placeId: prediction.placeId,
+        nearestHubId,
+      };
     },
-    [couriers, showToast]
+    [couriers]
   );
 
   const requestBrowserLocation = useCallback(
     (
-      onSuccess: (loc: google.maps.LatLngLiteral) => void,
+      onSuccess: (loc: LatLng) => void,
       onFail?: () => void
     ) => {
       if (!navigator.geolocation) {
@@ -588,7 +567,7 @@ function AppWorkspace() {
   const handleSearchTrainingSpots = useCallback(
     (filter: OutdoorSpotFilter = trainingFilter) => {
       const runSearch = async (
-        center: google.maps.LatLngLiteral,
+        center: LatLng,
         originLabel: string
       ) => {
         setNearbyPulseActive(true);
@@ -598,11 +577,15 @@ function AppWorkspace() {
           setSelectedTrainingSpotId(found[0].id);
           setActiveInfoCard({ kind: 'training', spot: found[0] });
           const map = mapRef.current;
-          if (map && typeof google !== 'undefined' && google.maps?.LatLngBounds) {
-            const bounds = new google.maps.LatLngBounds();
-            bounds.extend(center);
-            found.slice(0, 6).forEach((s) => bounds.extend(s.location));
-            map.fitBounds(bounds, { top: 64, right: 56, bottom: 96, left: 56 });
+          if (map) {
+            const points: Array<[number, number]> = [
+              [center.lat, center.lng],
+              ...found.slice(0, 6).map((s) => [s.location.lat, s.location.lng] as [number, number]),
+            ];
+            map.fitBounds(points, {
+              paddingTopLeft: [56, 64],
+              paddingBottomRight: [56, 96],
+            });
           }
           showToast(
             `Znaleziono ${found.length} miejsc do biegania i treningu (${originLabel}).`
@@ -652,7 +635,7 @@ function AppWorkspace() {
     ]
   );
 
-  // Routing actions (real Google Routes API on explicit user action only)
+  // Routing actions (OSRM, only on explicit user action)
   const launchRoute = useCallback(
     (
       origin: RouteEndpoint,
@@ -828,7 +811,7 @@ function AppWorkspace() {
   );
 
   const handleCheckPredictionCoverage = useCallback(
-    async (prediction: google.maps.places.PlacePrediction, resetSession: () => void) => {
+    async (prediction: AddressPrediction, resetSession: () => void) => {
       const resolved = await resolvePlacePrediction(prediction, resetSession);
       if (!resolved.location) return;
       const result = findNearestCoverage(resolved.label, resolved.location, couriers);
@@ -987,7 +970,7 @@ function AppWorkspace() {
     (payload: {
       deliveryMode: 'express' | 'pickup';
       addressLabel: string;
-      addressLocation?: google.maps.LatLngLiteral;
+      addressLocation?: LatLng;
       drawRoute: boolean;
       courierChannel?: CourierChannel;
       paymentMethod?: PaymentMethod;
@@ -1299,8 +1282,7 @@ function AppWorkspace() {
     />
   );
 
-  const renderMapElement = (allowExpand: boolean, corporatePalette = false) =>
-    MAPS_API_KEY ? (
+  const renderMapElement = (allowExpand: boolean, corporatePalette = false) => (
       <MapCanvas
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -1378,17 +1360,6 @@ function AppWorkspace() {
         onOrderCustomCourierForCard={handleOrderCustomCourierForCard}
         nearbyPulseActive={nearbyPulseActive}
       />
-    ) : (
-      <div className="w-full h-full flex items-center justify-center p-6 text-center bg-[#EFE6D8] dark:bg-[#1A120C]">
-        <div className="space-y-1.5 max-w-sm">
-          <p className="font-display text-sm font-bold text-[#261A11] dark:text-[#F6ECDC]">
-            Mapa Google oczekuje na klucz API
-          </p>
-          <p className="text-xs text-[#6E5640] dark:text-[#C5B097]">
-            Skonfiguruj zmienną VITE_GOOGLE_MAPS_API_KEY, aby wyświetlić mapę na żywo.
-          </p>
-        </div>
-      </div>
     );
 
   const isHome = workspace === 'hub';
@@ -1482,42 +1453,6 @@ function AppWorkspace() {
 
   return (
     <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#F6F2EC] dark:bg-[#120D0A] text-[#261A11] dark:text-[#F6ECDC] font-sans">
-      {/* Demo Key sticky quota banner */}
-      {quotaExceeded && (
-        <div
-          role="alert"
-          className="shrink-0 bg-amber-50 dark:bg-amber-950/90 border-b border-amber-300 dark:border-amber-800 px-4 py-2 text-xs text-amber-950 dark:text-amber-100 flex items-center justify-between gap-3 z-50"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle
-              className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
-              aria-hidden="true"
-            />
-            <p className="truncate sm:whitespace-normal">
-              Przekroczono dzienny limit zapytań klucza demonstracyjnego Google Maps (100
-              zapytań/dzień).{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold underline underline-offset-2 hover:text-amber-800 dark:hover:text-amber-200"
-              >
-                Dowiedz się, jak podłączyć własny klucz
-              </a>
-              .
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setQuotaExceeded(false)}
-            aria-label="Zamknij komunikat o limicie"
-            className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900/60 shrink-0 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
       {/* Razor-minimal top header (zero top navigation clutter!) */}
       <header className="shrink-0 bg-[#FFFDFA]/95 dark:bg-[#18110C]/95 backdrop-blur-sm border-b border-[#E7DAC7] dark:border-[#3A2B1F] px-3 sm:px-6 h-13 landscape:h-11 sm:landscape:h-13 flex items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -1613,7 +1548,7 @@ function AppWorkspace() {
             >
               {/* Main vertical customer flow: Map → W pobliżu → 3 MK Tiles → Products → Express Courier → Cart → Reviews */}
               <div className={partnerPanelOn ? 'lg:col-span-8 space-y-4 sm:space-y-5 min-w-0' : 'space-y-4 sm:space-y-5'}>
-                {/* 1. Clean rounded Google Map (sized so persistent info card, tiles & products fit nicely) */}
+                {/* 1. Clean rounded Leaflet/OSM map (sized so persistent info card, tiles & products fit nicely) */}
                 <div
                   className={`relative w-full rounded-[22px] overflow-hidden mk-card transition-[height] duration-300 ${
                     isMapExpanded
@@ -1918,7 +1853,7 @@ function AppWorkspace() {
             </div>
           </div>
         ) : (
-          /* Sub-panels (Courier, Custom Courier, License, Corporate, Water, Deliveries, Network, Routes) with live Google Map */
+          /* Sub-panels (Courier, Custom Courier, License, Corporate, Water, Deliveries, Network, Routes) with live Leaflet/OSM map */
           <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-24">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               {/* Map column */}
@@ -2494,13 +2429,5 @@ function AppWorkspace() {
 }
 
 export default function App() {
-  if (!MAPS_API_KEY) {
-    return <AppWorkspace />;
-  }
-
-  return (
-    <APIProvider apiKey={MAPS_API_KEY} language="pl" region="PL">
-      <AppWorkspace />
-    </APIProvider>
-  );
+  return <AppWorkspace />;
 }

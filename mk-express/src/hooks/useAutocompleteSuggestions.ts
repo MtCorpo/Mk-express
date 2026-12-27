@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
-import { notifyIfQuotaError } from '../utils/geo';
+import { searchAddress } from '../services/geocode-osrm';
+import type { AddressPrediction, LatLngBounds } from '../types/geo';
 
 export interface UseAutocompleteSuggestionsOptions {
   enabled?: boolean;
   minLength?: number;
   debounceMs?: number;
-  locationBias?: google.maps.LatLngBoundsLiteral;
+  locationBias?: LatLngBounds;
   language?: string;
   region?: string;
 }
 
 export interface UseAutocompleteSuggestionsReturn {
-  suggestions: google.maps.places.AutocompleteSuggestion[];
+  suggestions: AddressPrediction[];
   isLoading: boolean;
   error: string | null;
   retry: () => void;
   resetSession: () => void;
 }
 
-function serializeBounds(bounds?: google.maps.LatLngBoundsLiteral): string {
+function serializeBounds(bounds?: LatLngBounds): string {
   if (!bounds) return '';
   return [
     bounds.north.toFixed(2),
@@ -30,8 +30,9 @@ function serializeBounds(bounds?: google.maps.LatLngBoundsLiteral): string {
 }
 
 /**
- * Modern Places API (New) autocomplete hook using AutocompleteSuggestion + AutocompleteSessionToken.
- * Reference: https://developers.google.com/maps/documentation/javascript/place-autocomplete-data?utm_campaign=gmp_mcp_codeassist_v1_aistudio
+ * Autouzupełnianie adresów przez Nominatim (OpenStreetMap), bez klucza API.
+ * Polityka Nominatim: max 1 zapytanie/s — debounce wymuszamy min. 450 ms,
+ * a serwis dodatkowo serializuje zapytania z 1 s odstępem.
  */
 export function useAutocompleteSuggestions(
   inputString: string,
@@ -40,33 +41,29 @@ export function useAutocompleteSuggestions(
   const {
     enabled = true,
     minLength = 2,
-    debounceMs = 300,
+    debounceMs = 450,
     locationBias,
     language = 'pl',
     region = 'PL',
   } = options;
 
-  const placesLib = useMapsLibrary('places');
-
-  const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const lastFetchedKeyRef = useRef<string | null>(null);
-  const biasRef = useRef<google.maps.LatLngBoundsLiteral | undefined>(locationBias);
+  const biasRef = useRef<LatLngBounds | undefined>(locationBias);
 
   useEffect(() => {
     biasRef.current = locationBias;
   });
 
-  const [suggestions, setSuggestions] = useState<google.maps.places.AutocompleteSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<AddressPrediction[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
   const trimmed = inputString.trim();
   const biasKey = serializeBounds(locationBias);
+  const effectiveDebounceMs = Math.max(debounceMs, 450);
 
   useEffect(() => {
-    if (!placesLib) return;
-
     if (!enabled || trimmed.length < minLength) {
       if (trimmed.length === 0) {
         lastFetchedKeyRef.current = null;
@@ -82,53 +79,36 @@ export function useAutocompleteSuggestions(
 
     let cancelled = false;
     let completed = false;
+    const abort = new AbortController();
 
     const timerId = window.setTimeout(() => {
       if (cancelled) return;
       lastFetchedKeyRef.current = requestKey;
-
-      const { AutocompleteSessionToken, AutocompleteSuggestion } = placesLib;
-      if (!sessionTokenRef.current) {
-        sessionTokenRef.current = new AutocompleteSessionToken();
-      }
-
-      const request: google.maps.places.AutocompleteRequest = {
-        input: trimmed,
-        sessionToken: sessionTokenRef.current,
-        language,
-        region,
-        ...(biasRef.current ? { locationBias: biasRef.current } : {}),
-      };
-
       setIsLoading(true);
       setError(null);
 
-      AutocompleteSuggestion.fetchAutocompleteSuggestions(request)
-        .then((res) => {
+      searchAddress(trimmed, { signal: abort.signal, viewbox: biasRef.current })
+        .then((results) => {
           if (cancelled) return;
           completed = true;
-          setSuggestions(res?.suggestions ?? []);
+          setSuggestions(results);
           setIsLoading(false);
         })
         .catch((err: unknown) => {
           if (cancelled) return;
           completed = true;
-          // Keep lastFetchedKeyRef latched so failed requests never auto-retry in a loop
+          // Klucz zostaje zablokowany, żeby błąd nie zapętlił automatycznych ponowień.
           setSuggestions([]);
           setIsLoading(false);
-          const isQuota = notifyIfQuotaError(err);
-          setError(
-            isQuota
-              ? 'Przekroczono limit zapytań Google Maps Platform.'
-              : 'Nie udało się pobrać podpowiedzi adresów.'
-          );
+          setError('Nie udało się pobrać podpowiedzi adresów (OpenStreetMap).');
           console.error('Autocomplete request failed:', err);
         });
-    }, debounceMs);
+    }, effectiveDebounceMs);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timerId);
+      abort.abort();
       if (!completed) {
         if (lastFetchedKeyRef.current === requestKey) {
           lastFetchedKeyRef.current = null;
@@ -136,7 +116,7 @@ export function useAutocompleteSuggestions(
         setIsLoading(false);
       }
     };
-  }, [placesLib, enabled, trimmed, minLength, debounceMs, language, region, biasKey, retryCount]);
+  }, [enabled, trimmed, minLength, effectiveDebounceMs, language, region, biasKey, retryCount]);
 
   const retry = useCallback(() => {
     lastFetchedKeyRef.current = null;
@@ -145,18 +125,11 @@ export function useAutocompleteSuggestions(
   }, []);
 
   const resetSession = useCallback(() => {
-    sessionTokenRef.current = null;
     lastFetchedKeyRef.current = null;
     setError(null);
     setSuggestions([]);
     setIsLoading(false);
   }, []);
 
-  return {
-    suggestions,
-    isLoading,
-    error,
-    retry,
-    resetSession,
-  };
+  return { suggestions, isLoading, error, retry, resetSession };
 }

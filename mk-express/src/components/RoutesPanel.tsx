@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useMemo, useState } from 'react';
 import {
   ArrowDownUp,
@@ -50,17 +51,17 @@ interface RoutesPanelProps {
   routeInfo: ComputedRouteInfo | null;
   isComputing: boolean;
   routeError: string | null;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   onChangeOriginText: (text: string) => void;
   onSelectOriginPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onUseMyLocationAsOrigin: () => void;
   isLocating: boolean;
   onChangeDestinationText: (text: string) => void;
   onSelectDestinationPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onAddIntermediate: () => void;
@@ -68,7 +69,7 @@ interface RoutesPanelProps {
   onChangeIntermediateText: (index: number, text: string) => void;
   onSelectIntermediatePrediction: (
     index: number,
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onSwapEndpoints: () => void;
@@ -76,7 +77,7 @@ interface RoutesPanelProps {
   onChangeModifiers: (next: RouteModifiersState) => void;
   onComputeRoute: () => void;
   onClearRoute: () => void;
-  onFocusLocation: (location: google.maps.LatLngLiteral, zoom?: number) => void;
+  onFocusLocation: (location: LatLng, zoom?: number) => void;
   onApplyPresetRoute?: (
     origin: RouteEndpoint,
     destination: RouteEndpoint,
@@ -108,14 +109,14 @@ const MAP_TYPES: Array<{ id: MapTypeOption; label: string }> = [
   { id: 'terrain', label: 'Teren' },
 ];
 
-const GOOGLE_LAYER_ROWS: Array<{
+const MAP_LAYER_ROWS: Array<{
   key: keyof MapLayersState;
   label: string;
   hint: string;
 }> = [
-  { key: 'traffic', label: 'Natężenie ruchu', hint: 'Sytuacja drogowa na żywo' },
-  { key: 'transit', label: 'Komunikacja miejska', hint: 'Linie tramwajowe, metro i kolej' },
-  { key: 'bicycling', label: 'Ścieżki rowerowe', hint: 'Trasy dla kurierów e-bike' },
+  { key: 'traffic', label: 'Natężenie ruchu', hint: 'Brak darmowych danych bez klucza API — warstwa pomijana' },
+  { key: 'transit', label: 'Komunikacja miejska', hint: 'Linie kolejowe (OpenRailwayMap)' },
+  { key: 'bicycling', label: 'Ścieżki rowerowe', hint: 'Szlaki rowerowe (Waymarked Trails)' },
 ];
 
 const NETWORK_LAYER_ROWS: Array<{
@@ -644,7 +645,7 @@ export function RoutesPanel({
         {mapType && onChangeMapType && (
           <section className="p-4 space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Typ mapy Google
+              Typ mapy
             </h3>
             <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-lg">
               {MAP_TYPES.map((t) => {
@@ -674,7 +675,7 @@ export function RoutesPanel({
               Warstwy drogowe
             </h3>
             <div className="space-y-3">
-              {GOOGLE_LAYER_ROWS.map((row) => (
+              {MAP_LAYER_ROWS.map((row) => (
                 <div key={row.key} className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-slate-900 dark:text-slate-100">
@@ -725,23 +726,14 @@ export function RoutesPanel({
         )}
 
         <footer className="px-4 py-3 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>Dane map i tras: Google Maps</span>
+          <span>Dane map: OpenStreetMap · trasy: OSRM · adresy: Nominatim</span>
           <a
-            href="https://www.google.com/intl/pl/help/terms_maps/?utm_campaign=gmp_mcp_codeassist_v1_aistudio"
+            href="https://www.openstreetmap.org/copyright"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 underline underline-offset-2"
           >
-            Warunki
-            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-          </a>
-          <a
-            href="https://policies.google.com/privacy?hl=pl&utm_campaign=gmp_mcp_codeassist_v1_aistudio"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 underline underline-offset-2"
-          >
-            Prywatność
+            © OpenStreetMap
             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
           </a>
         </footer>

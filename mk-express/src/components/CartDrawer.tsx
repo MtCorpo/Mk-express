@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useEffect, useState } from 'react';
 import {
   Bike,
@@ -20,20 +21,20 @@ interface CartDrawerProps {
   cart: CartItem[];
   sourceName: string;
   initialAddress: string;
-  initialLocation?: google.maps.LatLngLiteral;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  initialLocation?: LatLng;
+  mapBounds?: LatLngBounds;
   isLocating: boolean;
   onUpdateQty: (id: string, delta: number) => void;
   onClearCart: () => void;
   onResolveAddress: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
-  ) => Promise<{ label: string; location?: google.maps.LatLngLiteral }>;
+  ) => Promise<{ label: string; location?: LatLng }>;
   onUseMyLocation: () => void;
   onPlaceOrder: (payload: {
     deliveryMode: 'express' | 'pickup';
     addressLabel: string;
-    addressLocation?: google.maps.LatLngLiteral;
+    addressLocation?: LatLng;
     drawRoute: boolean;
     courierChannel?: CourierChannel;
     paymentMethod?: PaymentMethod;
@@ -62,7 +63,7 @@ export function CartDrawer({
 }: CartDrawerProps) {
   const [deliveryMode, setDeliveryMode] = useState<'express' | 'pickup'>('express');
   const [addressLabel, setAddressLabel] = useState(initialAddress);
-  const [addressLocation, setAddressLocation] = useState<google.maps.LatLngLiteral | undefined>(
+  const [addressLocation, setAddressLocation] = useState<LatLng | undefined>(
     initialLocation
   );
   const [drawRoute, setDrawRoute] = useState(true);
@@ -289,7 +290,7 @@ export function CartDrawer({
                         onChange={(e) => setDrawRoute(e.target.checked)}
                         className="rounded border-slate-300 dark:border-slate-700 text-blue-700"
                       />
-                      Wyznacz trasę kuriera na mapie Google po złożeniu
+                      Wyznacz trasę kuriera na mapie po złożeniu
                     </label>
                   </div>
                 )}

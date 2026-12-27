@@ -1,3 +1,4 @@
+import type { LatLngBounds, AddressPrediction } from '../types/geo';
 import { useEffect, useRef, useState } from 'react';
 import {
   BedDouble,
@@ -39,11 +40,11 @@ interface MapMenuDropdownProps {
   onChangeOriginText: (text: string) => void;
   onChangeDestinationText: (text: string) => void;
   onSelectOriginPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onSelectDestinationPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onUseMyLocationAsOrigin: () => void;
@@ -62,7 +63,7 @@ interface MapMenuDropdownProps {
   onSearchTrainingSpots: (filter?: OutdoorSpotFilter) => void;
   onSelectTrainingSpot: (spot: TrainingSpot, startRoute?: boolean) => void;
   onClearTrainingSpots: () => void;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   // Layers & POIs
   visibility: NetworkVisibilityState;
   onToggleVisibility: (key: keyof NetworkVisibilityState) => void;
@@ -427,7 +428,7 @@ export function MapMenuDropdown({
                   )}
                 </div>
 
-                {/* Skąd → Dokąd Google Places inputs */}
+                {/* Skąd → Dokąd: adresy Nominatim (OpenStreetMap) */}
                 <div className="space-y-2">
                   <PlaceAutocompleteInput
                     value={originText}

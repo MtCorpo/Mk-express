@@ -1,5 +1,6 @@
+import type { LatLng } from '../types/geo';
 import { BREAKFAST_VENUES, HUBS, VOIVODESHIPS } from './network';
-import type { LicenseeRecord, PoiCategoryId, PoiPoint } from '../types/maps';
+import type { LicenseeRecord, PoiCategoryId, PoiPoint, TrainingSpot } from '../types/maps';
 
 export const POI_CATEGORIES: Array<{
   id: PoiCategoryId;
@@ -275,7 +276,7 @@ export const QUICK_DESTINATIONS: Array<{
   id: 'Trening';
   label: string;
   address: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
 }> = [
   {
     id: 'Trening',
@@ -284,3 +285,35 @@ export const QUICK_DESTINATIONS: Array<{
     location: { lat: 52.2153, lng: 21.0352 },
   },
 ];
+
+/**
+ * Miejsca treningowe (Trening Plener) z danych własnych — zamiennik
+ * wyszukiwania Google Places. 16 stolic województw × 3 typy miejsc,
+ * współrzędne przesunięte względem centrów województw jak POI_POINTS.
+ */
+const TRAINING_TEMPLATES: Array<{
+  id: string;
+  name: string;
+  categoryLabel: string;
+  dLat: number;
+  dLng: number;
+}> = [
+  { id: 'park', name: 'Park Biegowy', categoryLabel: 'Park / trasa biegowa', dLat: 0.018, dLng: 0.026 },
+  { id: 'silownia', name: 'Siłownia Plenerowa', categoryLabel: 'Siłownia plenerowa', dLat: -0.012, dLng: 0.019 },
+  { id: 'stadion', name: 'Stadion Lekkoatletyczny', categoryLabel: 'Stadion / bieżnia', dLat: 0.009, dLng: -0.031 },
+];
+
+export const TRAINING_SPOTS: TrainingSpot[] = VOIVODESHIPS.flatMap((voiv, vIdx) => {
+  const jitter = ((vIdx % 5) - 2) * 0.002;
+  return TRAINING_TEMPLATES.map((tpl) => ({
+    id: `training-${voiv.code.toLowerCase()}-${tpl.id}`,
+    name: `${tpl.name} — ${voiv.capital}`,
+    address: `${voiv.capital}, woj. ${voiv.name.toLowerCase()}`,
+    categoryLabel: tpl.categoryLabel,
+    location: {
+      lat: Number((voiv.center.lat + tpl.dLat + jitter).toFixed(5)),
+      lng: Number((voiv.center.lng + tpl.dLng - jitter).toFixed(5)),
+    },
+    distanceMeters: 0,
+  }));
+});

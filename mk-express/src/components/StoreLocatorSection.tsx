@@ -1,3 +1,4 @@
+import type { LatLng } from '../types/geo';
 import { useMemo, useState } from 'react';
 import {
   ChevronDown,
@@ -18,7 +19,7 @@ interface StoreLocatorSectionProps {
   selectedVoivodeshipId: string | null;
   onChangeVoivodeship: (voivId: string | null) => void;
   selectedEntity: SelectedEntity;
-  userLocation: google.maps.LatLngLiteral | null;
+  userLocation: LatLng | null;
   isLocating: boolean;
   onLocateUser: () => void;
   onSelectVenue: (venue: BreakfastVenue) => void;

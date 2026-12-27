@@ -212,34 +212,53 @@
   }
 }
 
-/* Subtle harmonisation for Google Maps InfoWindow chrome */
-.gm-style .gm-style-iw-c {
-  padding: 0 !important;
-  border-radius: 12px !important;
-  box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.25) !important;
-  background-color: #ffffff !important;
-  border: 1px solid #e2e8f0 !important;
+/* Leaflet (OpenStreetMap): panele mapy pod nakładkami UI aplikacji.
+   Leaflet domyślnie używa z-index 400-1000, a nakładki MapCanvas mają
+   z-10/z-20 — bez tego pinezki i kafelki przykryłyby przyciski i karty.
+   Kolejność paneli zachowuje kolejność w DOM (kafelki < strefy < pinezki). */
+.mk-leaflet {
+  z-index: 0;
+  font-family: var(--font-sans);
+  background: #efe6d8;
 }
 
-.dark .gm-style .gm-style-iw-c {
-  background-color: #0f172a !important;
-  border: 1px solid #1e293b !important;
-  color: #f1f5f9 !important;
+.dark .mk-leaflet {
+  background: #1a120c;
 }
 
-.gm-style .gm-style-iw-d {
-  overflow: hidden !important;
-  padding: 0 !important;
+.mk-leaflet .leaflet-pane {
+  z-index: auto;
 }
 
-.gm-style .gm-style-iw-chr {
-  display: none !important;
+.mk-leaflet .leaflet-top,
+.mk-leaflet .leaflet-bottom {
+  z-index: 5;
 }
 
-.gm-style .gm-style-iw-tc::after {
-  background: #ffffff !important;
+.mk-leaflet .leaflet-control-attribution {
+  font-size: 9px;
+  line-height: 1.4;
+  padding: 0 5px;
+  background: rgba(255, 253, 250, 0.82);
+  color: #6e5640;
 }
 
-.dark .gm-style .gm-style-iw-tc::after {
-  background: #0f172a !important;
+.dark .mk-leaflet .leaflet-control-attribution {
+  background: rgba(28, 20, 15, 0.82);
+  color: #c5b097;
+}
+
+.mk-leaflet .leaflet-control-attribution a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* Pinezki rysowane jako divIcon (HTML/SVG) — bez domyślnego tła Leafleta */
+.mk-leaflet-icon {
+  background: transparent;
+  border: none;
+}
+
+.mk-leaflet-icon button {
+  font-family: inherit;
 }

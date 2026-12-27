@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bike,
@@ -31,12 +32,12 @@ interface InlineCartSectionProps {
   selectedLocalId: string;
   onChangeSelectedLocalId: (id: string) => void;
   addressLabel: string;
-  addressLocation?: google.maps.LatLngLiteral;
-  onChangeAddress: (label: string, location?: google.maps.LatLngLiteral) => void;
+  addressLocation?: LatLng;
+  onChangeAddress: (label: string, location?: LatLng) => void;
   onResolveAddress: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
-  ) => Promise<{ label: string; location?: google.maps.LatLngLiteral }>;
+  ) => Promise<{ label: string; location?: LatLng }>;
   onUseMyLocation: () => void;
   isLocating: boolean;
   // Trening Plener real nearby spot search (Dom & Biuro removed)
@@ -47,13 +48,13 @@ interface InlineCartSectionProps {
   trainingFilter: OutdoorSpotFilter;
   onSearchTrainingSpots: (filter?: OutdoorSpotFilter) => void;
   onSelectTrainingSpot: (spot: TrainingSpot) => void;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   onUpdateQty: (id: string, delta: number) => void;
   onClearCart: () => void;
   onPlaceOrder: (payload: {
     deliveryMode: 'express' | 'pickup';
     addressLabel: string;
-    addressLocation?: google.maps.LatLngLiteral;
+    addressLocation?: LatLng;
     drawRoute: boolean;
     courierChannel?: CourierChannel;
     paymentMethod?: PaymentMethod;

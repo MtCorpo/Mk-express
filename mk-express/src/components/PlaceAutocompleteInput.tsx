@@ -1,3 +1,4 @@
+import type { LatLngBounds, AddressPrediction } from '../types/geo';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2, MapPin, RotateCcw, Search, X } from 'lucide-react';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
@@ -6,14 +7,14 @@ interface PlaceAutocompleteInputProps {
   value: string;
   onChange: (value: string) => void;
   onSelectPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onSubmitQuery?: (query: string) => void;
   onClear?: () => void;
   placeholder: string;
   ariaLabel: string;
-  locationBias?: google.maps.LatLngBoundsLiteral;
+  locationBias?: LatLngBounds;
   leadingIcon?: React.ReactNode;
   trailingAction?: React.ReactNode;
   autoFocus?: boolean;
@@ -47,18 +48,14 @@ export function PlaceAutocompleteInput({
     {
       enabled: isFocused && isUserTyping && !disabled,
       minLength: 2,
-      debounceMs: 300,
+      debounceMs: 450,
       locationBias,
       language: 'pl',
       region: 'PL',
     }
   );
 
-  const validSuggestions = suggestions.filter(
-    (s): s is google.maps.places.AutocompleteSuggestion & {
-      placePrediction: google.maps.places.PlacePrediction;
-    } => Boolean(s.placePrediction)
-  );
+  const validSuggestions = suggestions;
 
   const showDropdown =
     isFocused && isUserTyping && value.trim().length >= 2 && (validSuggestions.length > 0 || Boolean(error));
@@ -78,7 +75,7 @@ export function PlaceAutocompleteInput({
   }, []);
 
   const handleSelect = useCallback(
-    (prediction: google.maps.places.PlacePrediction) => {
+    (prediction: AddressPrediction) => {
       setIsUserTyping(false);
       setIsFocused(false);
       setActiveIndex(-1);
@@ -102,14 +99,14 @@ export function PlaceAutocompleteInput({
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (activeIndex >= 0 && validSuggestions[activeIndex]) {
-        handleSelect(validSuggestions[activeIndex].placePrediction);
+        handleSelect(validSuggestions[activeIndex]);
       } else if (value.trim().length > 0 && onSubmitQuery) {
         setIsUserTyping(false);
         setIsFocused(false);
         resetSession();
         onSubmitQuery(value.trim());
       } else if (validSuggestions[0]) {
-        handleSelect(validSuggestions[0].placePrediction);
+        handleSelect(validSuggestions[0]);
       }
     }
   };
@@ -202,14 +199,13 @@ export function PlaceAutocompleteInput({
             </div>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto karto-scroll">
-              {validSuggestions.map((item, idx) => {
-                const pred = item.placePrediction;
-                const mainText = pred.mainText?.text || pred.text.text;
-                const secondaryText = pred.secondaryText?.text || '';
+              {validSuggestions.map((pred, idx) => {
+                const mainText = pred.mainText || pred.label;
+                const secondaryText = pred.secondaryText || '';
                 const isHighlighted = idx === activeIndex;
 
                 return (
-                  <li key={pred.placeId || `${pred.text.text}-${idx}`} role="option" aria-selected={isHighlighted}>
+                  <li key={pred.placeId || `${pred.label}-${idx}`} role="option" aria-selected={isHighlighted}>
                     <button
                       type="button"
                       onMouseDown={(e) => {

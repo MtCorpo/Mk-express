@@ -1,3 +1,4 @@
+import type { LatLngBounds, AddressPrediction } from '../types/geo';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -17,11 +18,11 @@ import { CHANNEL_LABELS } from './PaymentSelector';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 interface DeliveriesPanelProps {
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   coverage: DeliveryCoverageResult | null;
   isLocating: boolean;
   onCheckPrediction: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
   ) => void | Promise<void>;
   onCheckMyLocation: () => void;
@@ -57,7 +58,7 @@ export function DeliveriesPanel({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto karto-scroll divide-y divide-slate-200 dark:divide-slate-800">
-      {/* Express zone address checker powered by live Google Places API (New) */}
+      {/* Express zone address checker powered by Nominatim (OpenStreetMap) */}
       <section className="p-4 space-y-3">
         <div className="space-y-1">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -73,7 +74,7 @@ export function DeliveriesPanel({
           value={addressQuery}
           onChange={setAddressQuery}
           onSelectPrediction={async (pred, reset) => {
-            setAddressQuery(pred.text.text);
+            setAddressQuery(pred.label);
             await onCheckPrediction(pred, reset);
           }}
           placeholder="np. Marszałkowska 104, Warszawa..."
@@ -169,7 +170,7 @@ export function DeliveriesPanel({
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
-                Trasa Google
+                Trasa na mapie
               </button>
             </div>
           </div>

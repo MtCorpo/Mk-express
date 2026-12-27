@@ -1,3 +1,4 @@
+import type { LatLng } from '../types/geo';
 import type {
   BreakfastVenue,
   CourierStatus,
@@ -9,7 +10,7 @@ import type {
 } from '../types/maps';
 import { haversineDistanceMeters } from '../utils/geo';
 
-export const POLAND_CENTER: google.maps.LatLngLiteral = {
+export const POLAND_CENTER: LatLng = {
   lat: 52.0693,
   lng: 19.4803,
 };
@@ -365,7 +366,7 @@ export const VOIVODESHIP_BY_ID: Record<string, Voivodeship> = voivodeshipById;
 /** Compute deterministic nearest hub, breakfast venue, and courier for any coordinate in Poland. */
 export function findNearestCoverage(
   addressLabel: string,
-  location: google.maps.LatLngLiteral,
+  location: LatLng,
   couriers: CourierUnit[]
 ): DeliveryCoverageResult {
   let nearestHub = HUBS[0];

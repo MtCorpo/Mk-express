@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -37,22 +38,22 @@ interface NetworkPanelProps {
   onChangeVoivodeship: (voivId: string | null) => void;
   couriers: CourierUnit[];
   selectedEntity: SelectedEntity;
-  userLocation?: google.maps.LatLngLiteral | null;
+  userLocation?: LatLng | null;
   isLocating?: boolean;
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   onLocateUser?: () => void;
   onResolveAddress?: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
-  ) => Promise<{ label: string; location?: google.maps.LatLngLiteral }>;
+  ) => Promise<{ label: string; location?: LatLng }>;
   onSelectHub: (hub: HubLocation) => void;
   onSelectVenue: (venue: BreakfastVenue) => void;
   onSelectCourier: (courier: CourierUnit) => void;
   onClearSelection: () => void;
   onOrderFromPoint: (source: { kind: 'hub' | 'venue'; id: string }) => void;
   onConfigureWaterForHub: (hub: HubLocation) => void;
-  onRouteFromLocation: (label: string, location: google.maps.LatLngLiteral) => void;
-  onRouteToLocation: (label: string, location: google.maps.LatLngLiteral) => void;
+  onRouteFromLocation: (label: string, location: LatLng) => void;
+  onRouteToLocation: (label: string, location: LatLng) => void;
 }
 
 export function NetworkPanel({
@@ -80,7 +81,7 @@ export function NetworkPanel({
   const [refInput, setRefInput] = useState('');
   const [refPoint, setRefPoint] = useState<{
     label: string;
-    location: google.maps.LatLngLiteral;
+    location: LatLng;
   } | null>(null);
 
   const activeAnchor = refPoint?.location ?? userLocation ?? null;

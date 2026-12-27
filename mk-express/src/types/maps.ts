@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds } from './geo';
 export type SidebarTab = 'network' | 'menu' | 'water' | 'deliveries' | 'routes';
 
 export type AppWorkspaceMode =
@@ -49,7 +50,7 @@ export interface TrainingSpot {
   name: string;
   address: string;
   categoryLabel: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
   distanceMeters: number;
   rating?: number;
   placeId?: string;
@@ -70,7 +71,7 @@ export interface PoiPoint {
   city: string;
   voivodeshipId: string;
   subtitle: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
 }
 
 export interface LicenseeRecord {
@@ -86,7 +87,7 @@ export interface LicenseeRecord {
   trainingHub: boolean;
   venueId?: string;
   hubId: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
 }
 
 export type ThemeMode = 'light' | 'dark';
@@ -114,7 +115,7 @@ export interface Voivodeship {
   code: string;
   name: string;
   capital: string;
-  center: google.maps.LatLngLiteral;
+  center: LatLng;
   zoom: number;
 }
 
@@ -131,7 +132,7 @@ export interface HubLocation {
   address: string;
   postalCode: string;
   tier: HubTier;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
   deliveryRadiusMeters: number;
   waterStockCrates: number;
   dailyCapacity: number;
@@ -155,7 +156,7 @@ export interface BreakfastVenue {
   district: string;
   address: string;
   postalCode: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
   deliveryRadiusMeters: number;
   hours: string;
   weekendHours: string;
@@ -180,8 +181,8 @@ export interface CourierUnit {
   city: string;
   vehicle: CourierVehicle;
   status: CourierStatus;
-  baseLocation: google.maps.LatLngLiteral;
-  location: google.maps.LatLngLiteral;
+  baseLocation: LatLng;
+  location: LatLng;
   etaMinutes: number;
   carriesWaterCrates: boolean;
   completedToday: number;
@@ -200,7 +201,16 @@ export type MenuCategoryId =
   | 'herbata'
   | 'bulki'
   | 'pakiety'
+  | 'woda'
+  | 'izotoniczne'
+  | 'energetyki'
+  | 'batony'
+  | 'przekaski'
+  | 'chipsy'
   | 'partnerskie';
+
+/** Status kafelka oferty (projekt w budowie — patrz data/catalog.ts). */
+export type ProductStatus = 'w_budowie' | 'wkrotce' | 'dostepny';
 
 export interface MenuItem {
   id: string;
@@ -219,6 +229,8 @@ export interface MenuItem {
   tag?: string;
   diet?: boolean;
   isAvailableInHub?: boolean;
+  status?: ProductStatus;
+  requiresAgeVerification?: boolean;
 }
 
 export type WaterKind = 'niegazowana' | 'lekko_gazowana' | 'gazowana' | 'miks';
@@ -234,7 +246,7 @@ export interface WaterSubscription {
   cadence: WaterCadence;
   window: DeliveryWindow;
   addressLabel: string;
-  addressLocation?: google.maps.LatLngLiteral;
+  addressLocation?: LatLng;
   hubId: string;
   hubName: string;
   pricePerDeliveryPln: number;
@@ -274,11 +286,11 @@ export interface ExpressOrder {
   marginAccepted?: boolean;
   subaccountSettlement?: CashSettlementBreakdown;
   addressLabel: string;
-  addressLocation?: google.maps.LatLngLiteral;
+  addressLocation?: LatLng;
   sourceKind: 'hub' | 'venue';
   sourceId: string;
   sourceName: string;
-  sourceLocation: google.maps.LatLngLiteral;
+  sourceLocation: LatLng;
   courierId?: string;
   courierLabel?: string;
   etaMinutes: number;
@@ -295,7 +307,7 @@ export type MapFocusCard =
 
 export interface DeliveryCoverageResult {
   addressLabel: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
   nearestHub: HubLocation;
   hubDistanceMeters: number;
   inHubZone: boolean;
@@ -310,7 +322,7 @@ export interface DeliveryCoverageResult {
 
 export interface RouteEndpoint {
   label: string;
-  location?: google.maps.LatLngLiteral;
+  location?: LatLng;
   placeId?: string;
 }
 
@@ -326,23 +338,23 @@ export interface RouteStepInfo {
   maneuver: string;
   distanceMeters: number;
   durationMillis: number;
-  startLocation?: google.maps.LatLngLiteral;
+  startLocation?: LatLng;
 }
 
 export interface ComputedRouteInfo {
   distanceMeters: number;
   durationMillis: number;
   steps: RouteStepInfo[];
-  waypointLocations: google.maps.LatLngLiteral[];
+  waypointLocations: LatLng[];
 }
 
 export interface MeasurePoint {
   id: string;
-  location: google.maps.LatLngLiteral;
+  location: LatLng;
 }
 
 export interface CameraInfo {
-  center: google.maps.LatLngLiteral;
+  center: LatLng;
   zoom: number;
-  bounds?: google.maps.LatLngBoundsLiteral;
+  bounds?: LatLngBounds;
 }

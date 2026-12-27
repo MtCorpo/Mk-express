@@ -1,3 +1,4 @@
+import type { LatLng } from '../types/geo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
@@ -23,7 +24,7 @@ interface LocationDropdownProps {
   selectedVoivodeshipId: string | null;
   selectedEntity: SelectedEntity;
   totalCouriers: number;
-  userLocation?: google.maps.LatLngLiteral | null;
+  userLocation?: LatLng | null;
   onSelectPoland: () => void;
   onSelectVoivodeship: (voivId: string) => void;
   onSelectHub: (hub: HubLocation) => void;

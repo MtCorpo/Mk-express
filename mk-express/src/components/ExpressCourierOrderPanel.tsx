@@ -1,3 +1,4 @@
+import type { LatLng, LatLngBounds, AddressPrediction } from '../types/geo';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bike,
@@ -27,10 +28,10 @@ export interface CustomCourierOrderPayload {
   orderKind: 'mini_shopping' | 'external_venue';
   pickupName: string;
   pickupAddress: string;
-  pickupLocation?: google.maps.LatLngLiteral;
+  pickupLocation?: LatLng;
   itemsList: string;
   deliveryAddress: string;
-  deliveryLocation?: google.maps.LatLngLiteral;
+  deliveryLocation?: LatLng;
   storePricePln: number;
   marginPercent: number;
   serviceMarginPln: number;
@@ -46,18 +47,18 @@ interface ExpressCourierOrderPanelProps {
   mode: 'card' | 'panel';
   defaultExpanded?: boolean;
   initialDeliveryLabel?: string;
-  initialDeliveryLocation?: google.maps.LatLngLiteral;
+  initialDeliveryLocation?: LatLng;
   initialPickupName?: string;
   initialPickupAddress?: string;
-  initialPickupLocation?: google.maps.LatLngLiteral;
+  initialPickupLocation?: LatLng;
   trainingSpots: TrainingSpot[];
-  mapBounds?: google.maps.LatLngBoundsLiteral;
+  mapBounds?: LatLngBounds;
   isLocating: boolean;
   onUseMyLocation: () => void;
   onResolveAddress: (
-    prediction: google.maps.places.PlacePrediction,
+    prediction: AddressPrediction,
     resetSession: () => void
-  ) => Promise<{ label: string; location?: google.maps.LatLngLiteral }>;
+  ) => Promise<{ label: string; location?: LatLng }>;
   onSearchTrainingSpots: () => void;
   onSubmitCustomOrder: (payload: CustomCourierOrderPayload) => void;
 }
@@ -97,12 +98,12 @@ export function ExpressCourierOrderPanel({
   const [orderKind, setOrderKind] = useState<'mini_shopping' | 'external_venue'>('mini_shopping');
   const [pickupName, setPickupName] = useState(initialPickupName);
   const [pickupAddress, setPickupAddress] = useState(initialPickupAddress);
-  const [pickupLocation, setPickupLocation] = useState<google.maps.LatLngLiteral | undefined>(
+  const [pickupLocation, setPickupLocation] = useState<LatLng | undefined>(
     initialPickupLocation
   );
   const [itemsList, setItemsList] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState(initialDeliveryLabel);
-  const [deliveryLocation, setDeliveryLocation] = useState<google.maps.LatLngLiteral | undefined>(
+  const [deliveryLocation, setDeliveryLocation] = useState<LatLng | undefined>(
     initialDeliveryLocation
   );
   const [storePriceRaw, setStorePriceRaw] = useState('45');

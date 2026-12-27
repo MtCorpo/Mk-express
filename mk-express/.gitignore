@@ -1,0 +1,13 @@
+# Zależności i build (dist buduje GitHub Actions i publikuje na Pages;
+# lokalny dist nie jest potrzebny w repo, ale istniejący dist/ w repo
+# zostaje do czasu przełączenia źródła Pages na GitHub Actions)
+node_modules/
+
+# Sekrety / klucze — nigdy do repo
+.env
+.env.*
+!.env.example
+
+# Archiwa i śmieci systemowe
+*.zip
+.DS_Store

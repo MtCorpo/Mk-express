@@ -13,7 +13,8 @@ interface LoginScreenProps {
   onRegister: (email: string) => void;
 }
 
-const LOGIN_GRAPHIC_SRC = './assets/aistudio/1797870494682_8a9441db.jpg';
+const LOGIN_GRAPHIC_SRC =
+  import.meta.env.BASE_URL + 'assets/aistudio/1797870494682_8a9441db.jpg';
 
 /**
  * Full-screen login gate backed 1:1 by the provided MK Express artwork (2956x4400).

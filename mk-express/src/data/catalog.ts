@@ -7,22 +7,48 @@ import type {
   WaterPackaging,
 } from '../types/maps';
 
-export const CATEGORY_IMAGES = {
-  kawa: '/src./assets/images/menu_specialty_coffee_1796656527814.jpg',
-  herbata: '/src./assets/images/menu_artisan_tea_1796656528591.jpg',
-  bulki: '/src./assets/images/menu_nutrition_buns_1796656530936.jpg',
-  pakiety: '/src./assets/images/menu_breakfast_box_1796656530995.jpg',
-  partnerskie: '/src./assets/images/menu_partner_products_1796656531789.jpg',
-  woda: '/src./assets/images/menu_water_subscription_1796656531750.jpg',
+import { CATEGORY_IMAGES } from './catalog-images';
+
+export { CATEGORY_IMAGES };
+
+/**
+ * Komunikaty statusów kafelków (projekt MK Express w budowie).
+ * Ceny i treści istniejących produktów bez zmian; nowe kategorie
+ * pokazują komunikat do czasu startu sprzedaży.
+ */
+export const PRODUCT_STATUS_LABELS = {
+  w_budowie: 'Projekt w budowie',
+  wkrotce: 'Wkrótce do zamówienia',
+  dostepny: 'Dostępny',
 } as const;
 
-export const MENU_CATEGORIES: Array<{ id: MenuCategoryId; label: string }> = [
+export const PROJECT_IN_DEVELOPMENT_MESSAGE =
+  'Projekt w budowie — ten produkt będzie można zamówić niebawem. Zamówienia w aplikacji mają obecnie charakter testowy: nic nie zostanie pobrane ani dostarczone.';
+
+export const PARTNER_CATEGORY_MESSAGE =
+  'W przyszłości w tej kategorii pojawią się także rzeczywiste produkty partnerskie. Na razie pokazujemy wyłącznie produkty własne MK.';
+
+export const AGE_18_MESSAGE =
+  'Tylko dla osób pełnoletnich (18+). Przy odbiorze może być wymagany dokument potwierdzający wiek.';
+
+export const MENU_CATEGORIES: Array<{
+  id: MenuCategoryId;
+  label: string;
+  status?: 'w_budowie' | 'wkrotce';
+  requiresAgeVerification?: boolean;
+}> = [
   { id: 'all', label: 'Wszystkie' },
   { id: 'pakiety', label: 'Pakiety' },
   { id: 'bulki', label: 'Świeże Bułki' },
   { id: 'kawa', label: 'Kawa' },
   { id: 'herbata', label: 'Herbata i Napoje' },
-  { id: 'partnerskie', label: 'Partnerskie' },
+  { id: 'woda', label: 'Woda Mineralna MK', status: 'w_budowie' },
+  { id: 'izotoniczne', label: 'Napoje Izotoniczne', status: 'wkrotce' },
+  { id: 'energetyki', label: 'Energetyki 18+', status: 'wkrotce', requiresAgeVerification: true },
+  { id: 'batony', label: 'Batony', status: 'w_budowie' },
+  { id: 'przekaski', label: 'Przekąski', status: 'w_budowie' },
+  { id: 'chipsy', label: 'Chipsy', status: 'wkrotce' },
+  { id: 'partnerskie', label: 'Partnerskie', status: 'w_budowie' },
 ];
 
 /** Exact MK Express core lineup from user specification + extended breakfast items. */
@@ -137,6 +163,7 @@ export const EXPRESS_PRODUCTS: MenuItem[] = [
     kcal: 95,
     prepMinutes: 2,
     image: CATEGORY_IMAGES.woda,
+    status: 'wkrotce',
     tagsText: 'Sport · Elektrolity',
     rating: '4.9',
     tag: 'Sport',
@@ -153,6 +180,8 @@ export const EXPRESS_PRODUCTS: MenuItem[] = [
     kcal: 12,
     prepMinutes: 2,
     image: CATEGORY_IMAGES.herbata,
+    status: 'wkrotce',
+    requiresAgeVerification: true,
     tagsText: 'Energia · Bez cukru',
     rating: '4.7',
     tag: 'Energia',

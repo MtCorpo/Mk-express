@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Droplets, Heart, Minus, Plus, Star } from 'lucide-react';
-import { MENU_CATEGORIES, MENU_ITEMS } from '../data/catalog';
+import {
+  AGE_18_MESSAGE,
+  MENU_CATEGORIES,
+  MENU_ITEMS,
+  PARTNER_CATEGORY_MESSAGE,
+  PRODUCT_STATUS_LABELS,
+  PROJECT_IN_DEVELOPMENT_MESSAGE,
+} from '../data/catalog';
 import type { CartItem, MenuCategoryId, MenuItem } from '../types/maps';
 import { formatPln } from '../utils/geo';
 
@@ -34,6 +41,15 @@ const FIT_IDS = new Set([
   'izotonik',
   'herbata',
 ]);
+
+/** Nowe kategorie kafelków mapowane na istniejące produkty (bez zmiany oferty). */
+const CATEGORY_ITEM_IDS: Partial<Record<MenuCategoryId, string[]>> = {
+  izotoniczne: ['izotonik'],
+  energetyki: ['energetyk'],
+  batony: ['baton'],
+  przekaski: ['partner-granola'],
+  chipsy: ['chipsy'],
+};
 
 const BRAND_HEADINGS: Record<
   'express' | 'sport' | 'fit',
@@ -83,7 +99,10 @@ export function ProductOfferGrid({
       list = fitFiltered.length > 0 ? fitFiltered : MENU_ITEMS;
     }
     if (activeBrand === 'express' && category !== 'all') {
-      list = list.filter((item) => item.category === category);
+      const mappedIds = CATEGORY_ITEM_IDS[category];
+      list = mappedIds
+        ? list.filter((item) => mappedIds.includes(item.id))
+        : list.filter((item) => item.category === category);
     }
     return list;
   }, [activeBrand, category]);
@@ -120,6 +139,11 @@ export function ProductOfferGrid({
         </button>
       </div>
 
+      <p className="text-[11px] sm:text-xs text-[#6E5640] dark:text-[#C5B097] bg-[#FAF6F0] dark:bg-[#231912] border border-[#E4D5BF] dark:border-[#3D2E22] rounded-xl px-3 py-2">
+        <strong className="font-bold">Projekt w budowie.</strong>{' '}
+        {PROJECT_IN_DEVELOPMENT_MESSAGE}
+      </p>
+
       {/* Category tabs (full MK Express catalog) */}
       {activeBrand === 'express' && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -140,6 +164,37 @@ export function ProductOfferGrid({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {activeBrand === 'express' && category !== 'all' && (() => {
+        const cat = MENU_CATEGORIES.find((c) => c.id === category);
+        if (!cat?.status && category !== 'partnerskie') return null;
+        return (
+          <p className="text-[11px] sm:text-xs text-[#6E5640] dark:text-[#C5B097]">
+            {cat?.status && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full mk-gold-btn text-[10px] font-bold mr-2">
+                {PRODUCT_STATUS_LABELS[cat.status]}
+              </span>
+            )}
+            {category === 'partnerskie'
+              ? PARTNER_CATEGORY_MESSAGE
+              : cat?.requiresAgeVerification
+                ? AGE_18_MESSAGE
+                : PROJECT_IN_DEVELOPMENT_MESSAGE}
+          </p>
+        );
+      })()}
+
+      {items.length === 0 && (
+        <div className="mk-card rounded-[20px] px-4 py-8 text-center space-y-1.5">
+          <p className="font-display text-sm font-bold text-[#261A11] dark:text-[#F6ECDC]">
+            Projekt w budowie
+          </p>
+          <p className="text-xs text-[#6E5640] dark:text-[#C5B097] max-w-md mx-auto">
+            {PROJECT_IN_DEVELOPMENT_MESSAGE} Zapisz się na powiadomienie o starcie —
+            damy znać, gdy produkty z tej kategorii będzie można zamówić.
+          </p>
         </div>
       )}
 
@@ -167,6 +222,12 @@ export function ProductOfferGrid({
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
+                  {item.status && (
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full mk-gold-btn text-[9.5px] font-bold shadow-sm">
+                      {PRODUCT_STATUS_LABELS[item.status]}
+                      {item.requiresAgeVerification ? ' · 18+' : ''}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onToggleFavorite(item.id)}
