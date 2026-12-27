@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MK Express — System Dostaw, Nawigacji i Licencji</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Opcjonalne podpięcie klucza Google Maps API (odkomentuj i wstaw swój klucz):
+  <script src="https://maps.googleapis.com/maps/api/js?key=TWOJ_KLUCZ_GOOGLE_MAPS&libraries=places"></script>
+  -->
+  <style>
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .courier-pulse::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      background: #10b981;
+      animation: pulse-ring 1.6s infinite ease-out;
+      z-index: -1;
+    }
+    .map-grid {
+      background-color: #0f172a;
+      background-image: 
+        linear-gradient(to right, rgba(51, 65, 85, 0.35) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.35) 1px, transparent 1px),
+        radial-gradient(circle at 50% 45%, rgba(16, 185, 129, 0.12), transparent 60%);
+      background-size: 36px 36px, 36px 36px, 100% 100%;
+    }
+    /* Ukrycie paska przewijania dla filtrów POI */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-emerald-500 selection:text-slate-950">
+
+  <!-- GŁÓWNY KONTENER RESPONSYWNY (SMARTFON / TABLET / PC) -->
+  <div class="min-h-screen flex flex-col lg:flex-row max-w-[1600px] mx-auto">
+
+    <!-- LEWA / GÓRNA SEKCJA: MAPA GOOGLE + NAWIGACJA + RUCHOMI KURIERZY -->
+    <div class="relative w-full lg:w-[62%] h-[52vh] sm:h-[58vh] lg:h-screen flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800 overflow-hidden">
+      
+      <!-- PASEK NAWIGACJI SKĄD - DOKĄD + ZAPISANE LOKALIZACJE -->
+      <div class="z-20 bg-slate-900/95 backdrop-blur-md p-3 border-b border-slate-800 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-md bg-emerald-500 text-slate-950 font-extrabold text-xs tracking-wider">MK EXPRESS</span>
+            <span class="hidden sm:inline text-xs text-slate-400">50 Hubów • 150 Lokali • Live GPS</span>
+          </div>
+          <!-- Integracja ekosystemu MK Sport / MK Fit -->
+          <button onclick="toggleEcosystemSync()" id="ecoSyncBtn" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 border border-slate-700 hover:border-emerald-400 transition">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+            <span>AI Dietetyczny: MK Sport & MK Fit</span>
+          </button>
+        </div>
+
+        <!-- Wyszukiwarka trasy Skąd -> Dokąd -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <div class="sm:col-span-5 relative">
+            <input id="routeFrom" type="text" value="Moja lokalizacja (GPS)" placeholder="Skąd..." 
+              class="w-full bg-slate-800 text-xs text-white pl-7 pr-2 py-2 rounded-lg border border-slate-700 focus:border-emerald-500 outline-none" />
+            <span class="absolute left-2.5 top-2 text-emerald-400 text-xs">●</span>
+          </div>
+          <div class="sm:col-span-5 relative">
+            <input id="routeTo" type="text" value="Biuro — Centrum Biznesowe" placeholder="Dokąd (Dom, Biuro, Plener)..." 
+              class="w-full bg-slate-800 text-xs text-white pl-7 pr-2 py-2 rounded-lg border border-slate-700 focus:border-emerald-500 outline-none" />
+            <span class="absolute left-2.5 top-2 text-amber-400 text-xs">📍</span>
+          </div>
+          <button onclick="calculateRoute()" class="sm:col-span-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs py-2 px-3 rounded-lg transition">
+            Trasa
+          </button>
+        </div>
+
+        <!-- Szybkie zapisane lokalizacje + Filtry POI Google Maps -->
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+          <button onclick="setQuickDest('Dom — ul. Słoneczna 12')" class="shrink-0 px-2 py-1 rounded bg-slate-800/90 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">🏠 Dom</button>
+          <button onclick="setQuickDest('Biuro — Biurowiec Park')" class="shrink-0 px-2 py-1 rounded bg-slate-800/90 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">🏢 Biuro</button>
+          <button onclick="setQuickDest('Trening Plenerowy — Park Miejski')" class="shrink-0 px-2 py-1 rounded bg-emerald-950/80 hover:bg-emerald-900 text-[11px] text-emerald-300 border border-emerald-700/60">🏃 Trening Plener</button>
+          <span class="text-slate-600">|</span>
+          <button onclick="togglePoi('lokale')" data-poi="lokale" class="poi-btn active shrink-0 px-2 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 text-[11px] font-medium">🏪 Lokale MK (150)</button>
+          <button onclick="togglePoi('ladowarki')" data-poi="ladowarki" class="poi-btn active shrink-0 px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 text-[11px] font-medium">⚡ Ładowarki MK</button>
+          <button onclick="togglePoi('muzea')" data-poi="muzea" class="poi-btn shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]">🏛️ Muzea</button>
+          <button onclick="togglePoi('kina')" data-poi="kina" class="poi-btn shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]">🎬 Kina</button>
+          <button onclick="togglePoi('restauracje')" data-poi="restauracje" class="poi-btn shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]">🍽️ Restauracje</button>
+          <button onclick="togglePoi('hotele')" data-poi="hotele" class="poi-btn shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]">🛏️ Hotele</button>
+          <button onclick="togglePoi('parkingi')" data-poi="parkingi" class="poi-btn shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]">🅿️ Parkingi</button>
+        </div>
+      </div>
+
+      <!-- OBSZAR MAPY (GOOGLE MAPS CANVAS + INTERAKTYWNE DEMO LIVE) -->
+      <div id="mapContainer" class="relative flex-1 map-grid overflow-hidden select-none">
+        <!-- Linie połączeń Hub -> Lokale (SVG) -->
+        <svg id="mapRoutesSvg" class="absolute inset-0 w-full h-full pointer-events-none opacity-60"></svg>
+        
+        <!-- Warstwa znaczników POI i Lokali -->
+        <div id="poiLayer" class="absolute inset-0"></div>
+
+        <!-- Warstwa ruchomych kurierów GPS -->
+        <div id="couriersLayer" class="absolute inset-0"></div>
+
+        <!-- Panel info wybranej trasy / najbliższego kuriera -->
+        <div class="absolute bottom-3 left-3 right-3 sm:right-auto sm:w-80 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-2xl">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-emerald-400 font-bold">Najbliższy Kurier Express</span>
+            <span id="nearestEta" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">4 min</span>
+          </div>
+          <p id="routeSummary" class="text-xs text-slate-300 mt-1">Trasa: GPS → Biuro (2,4 km) • Aktywnych kurierów w strefie: <strong id="activeCouriersCount">6</strong></p>
+          <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800 pt-1.5">
+            <span>Dostawa od <strong class="text-white">25,00 zł</strong></span>
+            <span>Opłata kurierska: <strong id="mapFeePreview" class="text-emerald-400">4,99 zł</strong></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PRAWA / DOLNA SEKCJA: ZAMÓWIENIA, KURIER, LICENCJA LOKALOWA -->
+    <div class="w-full lg:w-[38%] lg:h-screen flex flex-col bg-slate-900">
+      
+      <!-- ZAKŁADKI GŁÓWNE -->
+      <div class="grid grid-cols-3 border-b border-slate-800 bg-slate-950/60 text-xs font-bold">
+        <button onclick="switchTab('shop')" id="tab-shop" class="py-3 text-emerald-400 border-b-2 border-emerald-400 bg-slate-900/60">
+          🥪 Zamów Express
+        </button>
+        <button onclick="switchTab('courier')" id="tab-courier" class="py-3 text-slate-400 hover:text-white border-b-2 border-transparent">
+          🛵 Zostań Kurierem
+        </button>
+        <button onclick="switchTab('license')" id="tab-license" class="py-3 text-slate-400 hover:text-white border-b-2 border-transparent">
+          🏢 Licencja Lokalu
+        </button>
+      </div>
+
+      <!-- ZAWARTOŚĆ ZAKŁADKI 1: SKLEP I DOSTAWY EXPRESS -->
+      <div id="panel-shop" class="flex-1 overflow-y-auto p-4 space-y-4">
+        
+        <!-- Wybór trybu dostawy: Szybka dostawa vs Wybrany lokal -->
+        <div class="bg-slate-800/70 p-2.5 rounded-xl border border-slate-700/80 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="setDeliveryMode('express')" id="mode-express" class="py-2 px-3 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs transition">
+              ⚡ Szybka dostawa (Kurier)
+            </button>
+            <button onclick="setDeliveryMode('pickup')" id="mode-pickup" class="py-2 px-3 rounded-lg bg-slate-900 text-slate-300 font-semibold text-xs border border-slate-700 transition">
+              🏪 Wybrany lokal MK
+            </button>
+          </div>
+          
+          <div id="localSelectorWrap" class="hidden pt-1">
+            <select id="selectedLocal" onchange="recalcCart()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+              <option value="Hub #12 — Centrum (0,8 km)">Hub #12 — Centrum (0,8 km) • Gotowe w 5 min</option>
+              <option value="Lokal #044 — Dworzec (1,5 km)">Lokal #044 — Dworzec (1,5 km) • Gotowe w 7 min</option>
+              <option value="Lokal #109 — Park Sportowy (2,1 km)">Lokal #109 — Park Sportowy (2,1 km) • Zaplecze Treningowe</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] text-slate-300 pt-1">
+            <span>Cel dostawy:</span>
+            <div class="flex gap-1">
+              <button onclick="setTargetType('Dom')" class="target-btn px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Dom</button>
+              <button onclick="setTargetType('Biuro')" class="target-btn px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">Biuro</button>
+              <button onclick="setTargetType('Trening')" class="target-btn px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">Trening</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Baner synchronizacji AI Dietetyczny (MK Sport / MK Fit) -->
+        <div id="aiDietBanner" class="hidden bg-gradient-to-r from-emerald-950 to-slate-900 border border-emerald-600/50 rounded-xl p-3 text-xs">
+          <div class="flex items-center justify-between font-bold text-emerald-300">
+            <span>🧬 Profil MK Sport & MK Fit aktywny</span>
+            <span>Cel: 650 kcal / 42g białka</span>
+          </div>
+          <p class="text-slate-300 text-[11px] mt-1">AI Dietetyczny dopasował zestaw treningowy z dostawą prosto na miejsce treningu plenerowego.</p>
+        </div>
+
+        <!-- KATEGORIE PRODUKTÓW -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Świeże Pakiety, Kanapki i Napoje</h3>
+            <span class="text-[11px] text-emerald-400">★ 4.9 (Opinie klientów)</span>
+          </div>
+          <div id="productsGrid" class="grid grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- PRODUKTY PARTNERSKIE -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">Produkty Partnerskie (Szybki Zastrzyk Energii)</h3>
+          <div id="partnerProductsGrid" class="grid grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- KOSZYK I ROZLICZENIE (MIN. 25 ZŁ + OPŁATA KURIERSKA) -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5 sticky bottom-0 shadow-2xl">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Wartość produktów:</span>
+            <span id="subtotalPrice" class="font-bold text-white">0,00 zł</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-400">Opłata kurierska (niska stawka):</span>
+            <span id="deliveryFee" class="font-bold text-emerald-400">4,99 zł</span>
+          </div>
+          
+          <!-- Pasek minimum logistycznego 25 zł -->
+          <div id="minOrderWarning" class="text-[11px] bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2.5 py-1.5 rounded-lg">
+            Dodaj produkty za min. <strong id="missingAmount">25,00 zł</strong>, aby uruchomić dostawę Express.
+          </div>
+
+          <div class="flex items-center justify-between border-t border-slate-800 pt-2">
+            <div>
+              <span class="text-[11px] text-slate-400 block">Do zapłaty (Split-Payment):</span>
+              <span id="totalPrice" class="text-base font-extrabold text-white">0,00 zł</span>
+            </div>
+            <button id="orderSubmitBtn" onclick="submitOrder()" disabled
+              class="px-4 py-2.5 rounded-lg bg-slate-800 text-slate-500 font-bold text-xs transition cursor-not-allowed">
+              Zamów Express
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ZAWARTOŚĆ ZAKŁADKI 2: ZOSTAŃ KURIEREM (AUTOMATYZACJA + SPLIT PAYMENT) -->
+      <div id="panel-courier" class="hidden flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+        <div class="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-3.5">
+          <h3 class="font-bold text-sm text-emerald-300">Pracuj kiedy chcesz — Pełna Automatyzacja</h3>
+          <p class="text-slate-300 mt-1 text-[11px]">System MK Express automatycznie generuje umowę, weryfikuje uprawnienia i rozlicza każdy kurs na Twoje subkonto w czasie rzeczywistym.</p>
+        </div>
+
+        <div class="space-y-2">
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700 flex items-center justify-between">
+            <div>
+              <p class="font-bold text-white">1. Automatyczna umowa B2B / Zlecenie</p>
+              <p class="text-[11px] text-slate-400">Aktywacja konta w 3 minuty bez wizyty w biurze</p>
+            </div>
+            <span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[11px]">Gotowe</span>
+          </div>
+
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700 flex items-center justify-between">
+            <div>
+              <p class="font-bold text-white">2. Weryfikacja książeczki sanepidowskiej</p>
+              <p class="text-[11px] text-slate-400">Skan OCR orzeczenia lub pozwolenia na transport żywności</p>
+            </div>
+            <button onclick="verifySanepid(this)" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[11px]">Wgraj skan</button>
+          </div>
+
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <div class="flex items-center justify-between">
+              <p class="font-bold text-white">3. Automatyczny podział płatniczy (Split-Payment)</p>
+              <span class="text-emerald-400 font-bold">100% opłaty kursowej</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Każda płatność klienta automatycznie dzieli się na: marżę lokalu, koszt towaru oraz bezpośredni przelew na <strong>Subkonto Kuriera</strong>.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ZAWARTOŚĆ ZAKŁADKI 3: LICENCJA LOKALOWA (ZAMIAST FRANCZYZY) -->
+      <div id="panel-license" class="hidden flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+        <div class="bg-slate-800/90 border border-amber-500/40 rounded-xl p-3.5">
+          <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px] uppercase">Model Licencyjny — Bez Sztywnej Franczyzy</span>
+          <h3 class="font-bold text-sm text-white mt-1.5">Udostępnij lokal i zarabiaj na podziale zysków</h3>
+          <p class="text-slate-300 mt-1 text-[11px]">Zero grubych ksiąg instruktażowych. Prosta umowa licencyjna + aktywny <strong>Program Rozwoju Lokalu</strong>, aby punkt nigdy nie stał pusty.</p>
+        </div>
+
+        <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700 space-y-2">
+          <h4 class="font-bold text-emerald-400">Wymogi lokalowe (Minimum kosztów):</h4>
+          <ul class="space-y-1 text-[11px] text-slate-300 list-disc pl-4">
+            <li>Mały lokal (<strong>max 5 stolików + toaleta</strong>) lub lokal gminny / miejski z niskim czynszem.</li>
+            <li>Przystosowanie pod punkt gastronomiczny + wydawka dla kurierów Express.</li>
+            <li>Opcja zaplecza: obsługa <strong>zestawów treningowych</strong> dla sportowców (MK Sport / MK Fit).</li>
+            <li>Codzienne dostawy świeżego pieczywa od lokalnych piekarni + wyposażenie MK Express.</li>
+          </ul>
+        </div>
+
+        <!-- Kalkulator podziału zysków dla właściciela lokalu -->
+        <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-white">Symulator Podziału Zysków (Lokal / MK):</span>
+            <span class="text-emerald-400 font-extrabold">60% / 40%</span>
+          </div>
+          <label class="block text-[11px] text-slate-400">Szacowana liczba zamówień dziennie: <strong id="simOrdersVal" class="text-white">85</strong></label>
+          <input type="range" min="30" max="250" value="85" oninput="updateLicenseSim(this.value)" class="w-full accent-emerald-500" />
+          <div class="flex justify-between text-xs pt-1 border-t border-slate-800">
+            <span class="text-slate-400">Szacowany zysk miesięczny lokalu:</span>
+            <span id="simMonthlyProfit" class="font-extrabold text-emerald-400">19 125 zł / mies.</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // --- DANE PRODUKTÓW ---
+    const PRODUCTS = [
+      { id: 'pakiet1', name: 'Pakiet Śniadaniowy Pro', desc: '2x świeża bułka, jajko, warzywa, kawa', price: 26.90, rating: '4.9', tag: 'Bestseller', diet: true },
+      { id: 'kanapka1', name: 'Kanapka Rzemieślnicza', desc: 'Chrupiąca bułka, kurczak, rukola, sos', price: 14.50, rating: '4.8', tag: 'Świeże', diet: false },
+      { id: 'bulki', name: 'Zestaw Świeżych Bułek (4 szt.)', desc: 'Z lokalnej piekarni + masło i warzywa', price: 12.00, rating: '4.9', tag: 'Lokalne', diet: false },
+      { id: 'trening', name: 'Zestaw Treningowy Plener', desc: 'Białko + węgle złożone + izotonik', price: 29.90, rating: '5.0', tag: 'MK Sport', diet: true },
+      { id: 'kawa', name: 'Kawa Świeżo Mielona 300ml', desc: '100% Arabica, termiczny kubek', price: 9.90, rating: '4.9', tag: 'Gorące', diet: false },
+      { id: 'herbata', name: 'Herbata Zimowa / Klasyczna', desc: 'Z cytryną, imbirem i miodem', price: 8.50, rating: '4.8', tag: 'Gorące', diet: false },
+      { id: 'izotonik', name: 'Izotonik MK Hydro 500ml', desc: 'Elektrolity + witaminy B6/B12', price: 7.50, rating: '4.9', tag: 'Sport', diet: true },
+      { id: 'energetyk', name: 'Napój Energetyczny Natural', desc: 'Kofeina z guarany, bez cukru', price: 7.90, rating: '4.7', tag: 'Energia', diet: false }
+    ];
+
+    const PARTNER_PRODUCTS = [
+      { id: 'chipsy', name: 'Chipsy Ziemniaczane Pieczone', desc: 'Produkt partnerski • Sól morska', price: 6.90, rating: '4.7', tag: 'Partner' },
+      { id: 'baton', name: 'Baton Proteinowy 35% Białka', desc: 'Produkt partnerski • Bez cukru', price: 8.90, rating: '4.9', tag: 'Partner' }
+    ];
+
+    let cart = {};
+    let deliveryMode = 'express';
+    let targetType = 'Dom';
+    let aiSyncActive = false;
+
+    // --- RENDEROWANIE PRODUKTÓW ---
+    function renderProducts() {
+      const grid = document.getElementById('productsGrid');
+      const pGrid = document.getElementById('partnerProductsGrid');
+
+      grid.innerHTML = PRODUCTS.map(p => `
+        <div class="bg-slate-800/80 border ${aiSyncActive && p.diet ? 'border-emerald-500/70' : 'border-slate-700/80'} rounded-xl p-2.5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-emerald-400 font-semibold">${p.tag}</span>
+              <span class="text-[10px] text-amber-400">★ ${p.rating}</span>
+            </div>
+            <h4 class="font-bold text-xs text-white mt-1.5 leading-snug">${p.name}</h4>
+            <p class="text-[10px] text-slate-400 mt-0.5 leading-tight">${p.desc}</p>
+          </div>
+          <div class="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-700/60">
+            <span class="font-extrabold text-xs text-white">${p.price.toFixed(2).replace('.', ',')} zł</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="updateQty('${p.id}', -1)" class="w-6 h-6 rounded bg-slate-900 hover:bg-slate-700 text-white font-bold text-xs">-</button>
+              <span id="qty-${p.id}" class="text-xs font-bold w-4 text-center">${cart[p.id] || 0}</span>
+              <button onclick="updateQty('${p.id}', 1)" class="w-6 h-6 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">+</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      pGrid.innerHTML = PARTNER_PRODUCTS.map(p => `
+        <div class="bg-slate-800/60 border border-amber-500/30 rounded-xl p-2.5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">${p.tag}</span>
+              <span class="text-[10px] text-amber-400">★ ${p.rating}</span>
+            </div>
+            <h4 class="font-bold text-xs text-white mt-1.5">${p.name}</h4>
+            <p class="text-[10px] text-slate-400 mt-0.5">${p.desc}</p>
+          </div>
+          <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-700/60">
+            <span class="font-extrabold text-xs text-white">${p.price.toFixed(2).replace('.', ',')} zł</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="updateQty('${p.id}', -1)" class="w-6 h-6 rounded bg-slate-900 text-white font-bold text-xs">-</button>
+              <span id="qty-${p.id}" class="text-xs font-bold w-4 text-center">${cart[p.id] || 0}</span>
+              <button onclick="updateQty('${p.id}', 1)" class="w-6 h-6 rounded bg-amber-500 text-slate-950 font-bold text-xs">+</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateQty(id, delta) {
+      cart[id] = Math.max(0, (cart[id] || 0) + delta);
+      const el = document.getElementById(`qty-${id}`);
+      if (el) el.textContent = cart[id];
+      recalcCart();
+    }
+
+    function recalcCart() {
+      const all = [...PRODUCTS, ...PARTNER_PRODUCTS];
+      let subtotal = 0;
+      for (const item of all) {
+        subtotal += (cart[item.id] || 0) * item.price;
+      }
+
+      // Niska opłata kurierska: 4.99 zł dla Szybkiej Dostawy, 2.99 zł dla Wybranego Lokalu w pobliżu
+      const fee = subtotal === 0 ? 0 : (deliveryMode === 'express' ? 4.99 : 2.99);
+      const total = subtotal + fee;
+
+      document.getElementById('subtotalPrice').textContent = subtotal.toFixed(2).replace('.', ',') + ' zł';
+      document.getElementById('deliveryFee').textContent = fee.toFixed(2).replace('.', ',') + ' zł';
+      document.getElementById('mapFeePreview').textContent = (deliveryMode === 'express' ? '4,99 zł' : '2,99 zł');
+      document.getElementById('totalPrice').textContent = total.toFixed(2).replace('.', ',') + ' zł';
+
+      const warning = document.getElementById('minOrderWarning');
+      const btn = document.getElementById('orderSubmitBtn');
+
+      if (subtotal >= 25) {
+        warning.classList.add('hidden');
+        btn.disabled = false;
+        btn.className = 'px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition cursor-pointer shadow-lg shadow-emerald-500/20';
+        btn.textContent = `Zamów (${targetType})`;
+      } else {
+        warning.classList.remove('hidden');
+        const missing = Math.max(0, 25 - subtotal);
+        document.getElementById('missingAmount').textContent = missing.toFixed(2).replace('.', ',') + ' zł';
+        btn.disabled = true;
+        btn.className = 'px-4 py-2.5 rounded-lg bg-slate-800 text-slate-500 font-bold text-xs transition cursor-not-allowed';
+        btn.textContent = 'Min. 25,00 zł';
+      }
+    }
+
+    function setDeliveryMode(mode) {
+      deliveryMode = mode;
+      const expBtn = document.getElementById('mode-express');
+      const pickBtn = document.getElementById('mode-pickup');
+      const localWrap = document.getElementById('localSelectorWrap');
+
+      if (mode === 'express') {
+        expBtn.className = 'py-2 px-3 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs transition';
+        pickBtn.className = 'py-2 px-3 rounded-lg bg-slate-900 text-slate-300 font-semibold text-xs border border-slate-700 transition';
+        localWrap.classList.add('hidden');
+      } else {
+        pickBtn.className = 'py-2 px-3 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs transition';
+        expBtn.className = 'py-2 px-3 rounded-lg bg-slate-900 text-slate-300 font-semibold text-xs border border-slate-700 transition';
+        localWrap.classList.remove('hidden');
+      }
+      recalcCart();
+    }
+
+    function setTargetType(type) {
+      targetType = type;
+      document.querySelectorAll('.target-btn').forEach(b => {
+        if (b.textContent === type) {
+          b.className = 'target-btn px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold';
+        } else {
+          b.className = 'target-btn px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700';
+        }
+      });
+      if (type === 'Trening') setQuickDest('Trening Plenerowy — Park Miejski');
+      if (type === 'Dom') setQuickDest('Dom — ul. Słoneczna 12');
+      if (type === 'Biuro') setQuickDest('Biuro — Biurowiec Park');
+      recalcCart();
+    }
+
+    function toggleEcosystemSync() {
+      aiSyncActive = !aiSyncActive;
+      const banner = document.getElementById('aiDietBanner');
+      banner.classList.toggle('hidden', !aiSyncActive);
+      if (aiSyncActive) {
+        cart['trening'] = (cart['trening'] || 0) + 1;
+        setTargetType('Trening');
+      }
+      renderProducts();
+      recalcCart();
+    }
+
+    function submitOrder() {
+      const dest = document.getElementById('routeTo').value;
+      const modeLabel = deliveryMode === 'express' ? 'Szybka dostawa (najbliższy kurier)' : document.getElementById('selectedLocal').value;
+      alert(`✅ Zamówienie przyjęte!\nTryb: ${modeLabel}\nCel: ${dest}\nStatus: Kurier Express w drodze (ETA ~4 min).`);
+      cart = {};
+      renderProducts();
+      recalcCart();
+    }
+
+    // --- NAWIGACJA, POI I RUCHOMI KURIERZY LIVE ---
+    const POIS = [
+      { type: 'lokale', label: 'Hub MK #01', x: 28, y: 34, icon: '🏪', color: 'bg-amber-500 text-slate-950' },
+      { type: 'lokale', label: 'Lokal MK #14', x: 46, y: 24, icon: '🏪', color: 'bg-amber-500 text-slate-950' },
+      { type: 'lokale', label: 'Lokal MK #88', x: 68, y: 52, icon: '🏪', color: 'bg-amber-500 text-slate-950' },
+      { type: 'ladowarki', label: 'Ładowarka MK 150kW', x: 34, y: 58, icon: '⚡', color: 'bg-emerald-500 text-slate-950' },
+      { type: 'ladowarki', label: 'Ładowarka MK 150kW', x: 74, y: 30, icon: '⚡', color: 'bg-emerald-500 text-slate-950' },
+      { type: 'muzea', label: 'Muzeum Narodowe', x: 55, y: 42, icon: '🏛️', color: 'bg-indigo-500 text-white' },
+      { type: 'kina', label: 'Kino Centrum', x: 22, y: 66, icon: '🎬', color: 'bg-purple-500 text-white' },
+      { type: 'restauracje', label: 'Strefa Gastro', x: 61, y: 68, icon: '🍽️', color: 'bg-rose-500 text-white' },
+      { type: 'hotele', label: 'Hotel Grand', x: 42, y: 48, icon: '🛏️', color: 'bg-sky-500 text-white' },
+      { type: 'parkingi', label: 'Parking P+R', x: 80, y: 64, icon: '🅿️', color: 'bg-blue-600 text-white' }
+    ];
+
+    let activePois = new Set(['lokale', 'ladowarki']);
+
+    function renderPois() {
+      const layer = document.getElementById('poiLayer');
+      layer.innerHTML = POIS.filter(p => activePois.has(p.type)).map(p => `
+        <div style="left:${p.x}%; top:${p.y}%" class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer">
+          <div class="px-2 py-1 rounded-full ${p.color} font-bold text-[11px] shadow-lg flex items-center gap-1">
+            <span>${p.icon}</span>
+            <span class="hidden sm:inline">${p.label}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function togglePoi(type) {
+      if (activePois.has(type)) activePois.delete(type);
+      else activePois.add(type);
+
+      document.querySelectorAll('.poi-btn').forEach(btn => {
+        const t = btn.getAttribute('data-poi');
+        if (activePois.has(t)) {
+          btn.classList.add('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/50');
+          btn.classList.remove('bg-slate-800', 'text-slate-400', 'border-slate-700');
+        } else {
+          btn.classList.remove('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/50', 'bg-amber-500/20', 'text-amber-300', 'border-amber-500/50');
+          btn.classList.add('bg-slate-800', 'text-slate-400', 'border-slate-700');
+        }
+      });
+      renderPois();
+    }
+
+    // Symulacja 6 ruchomych kurierów GPS na mapie
+    const COURIERS = [
+      { id: 'K-01', x: 30, y: 36, vx: 0.22, vy: 0.14 },
+      { id: 'K-02', x: 65, y: 50, vx: -0.18, vy: 0.16 },
+      { id: 'K-03', x: 48, y: 28, vx: 0.15, vy: 0.21 },
+      { id: 'K-04', x: 36, y: 60, vx: 0.20, vy: -0.15 },
+      { id: 'K-05', x: 72, y: 34, vx: -0.22, vy: 0.12 },
+      { id: 'K-06', x: 52, y: 45, vx: 0.14, vy: -0.18 }
+    ];
+
+    function animateCouriers() {
+      const layer = document.getElementById('couriersLayer');
+      COURIERS.forEach(c => {
+        c.x += c.vx;
+        c.y += c.vy;
+        if (c.x < 12 || c.x > 88) c.vx *= -1;
+        if (c.y < 14 || c.y > 78) c.vy *= -1;
+      });
+
+      layer.innerHTML = COURIERS.map(c => `
+        <div style="left:${c.x}%; top:${c.y}%" class="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-300">
+          <div class="relative courier-pulse w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-extrabold text-[10px] flex items-center justify-center shadow-lg border-2 border-slate-950">
+            🛵
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function setQuickDest(val) {
+      document.getElementById('routeTo').value = val;
+      calculateRoute();
+    }
+
+    function calculateRoute() {
+      const from = document.getElementById('routeFrom').value || 'GPS';
+      const to = document.getElementById('routeTo').value || 'Cel';
+      const dist = (Math.random() * 3.2 + 1.1).toFixed(1).replace('.', ',');
+      const eta = Math.floor(Math.random() * 4) + 3;
+      document.getElementById('nearestEta').textContent = `${eta} min`;
+      document.getElementById('routeSummary').innerHTML = `Trasa: ${from} → <strong>${to}</strong> (${dist} km) • Kurierzy: <strong>6</strong>`;
+    }
+
+    // --- ZAKŁADKI I SYMULATORY ---
+    function switchTab(tab) {
+      ['shop', 'courier', 'license'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.className = 'py-3 text-emerald-400 border-b-2 border-emerald-400 bg-slate-900/60';
+        } else {
+          btn.className = 'py-3 text-slate-400 hover:text-white border-b-2 border-transparent';
+        }
+      });
+    }
+
+    function verifySanepid(btn) {
+      btn.textContent = '✓ Zweryfikowano';
+      btn.className = 'px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px]';
+    }
+
+    function updateLicenseSim(orders) {
+      document.getElementById('simOrdersVal').textContent = orders;
+      // Średni koszyk 30 zł * 30 dni * 25% marży operacyjnej z podziału zysków dla lokalu
+      const monthly = Math.round(orders * 30 * 30 * 0.25);
+      document.getElementById('simMonthlyProfit').textContent = monthly.toLocaleString('pl-PL') + ' zł / mies.';
+    }
+
+    // Start
+    renderProducts();
+    renderPois();
+    animateCouriers();
+    setInterval(animateCouriers, 450);
+  </script>
+</body>
+</html>
