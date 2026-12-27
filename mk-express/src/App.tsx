@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { CartDrawer } from './components/CartDrawer';
+import { ContactFooter } from './components/ContactFooter';
 import {
   CorporateBottomStrip,
   CorporateSidebar,
@@ -2171,6 +2172,7 @@ function AppWorkspace() {
             </div>
           </div>
         )}
+        <ContactFooter />
       </main>
 
       {/* Expandable panel menu sheet accessible on ALL screen sizes from the bottom dock */}

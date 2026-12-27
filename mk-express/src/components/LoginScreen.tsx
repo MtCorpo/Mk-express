@@ -5,6 +5,7 @@ import {
   type SocialProviderName,
 } from '../services/firebase';
 import { MkImage } from './MkImage';
+import { ContactFooter } from './ContactFooter';
 
 interface LoginScreenProps {
   lang: 'pl' | 'en';
@@ -280,6 +281,8 @@ export function LoginScreen({
             {pl ? 'Regulamin • Polityka prywatności' : 'Terms • Privacy policy'}
           </span>
         </div>
+
+        <ContactFooter variant="login" />
       </div>
     </main>
   );
