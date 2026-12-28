@@ -15,20 +15,23 @@ import {
   type Auth,
   type UserCredential,
 } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  getFirestore,
+  type Firestore,
+} from 'firebase/firestore';
+import {
+  MTC_USER_PROFILE_PATH,
+  mtcEnv,
+  resolveMtcRole,
+  type MtcRole,
+  type MtcUserProfile,
+} from './mtc-shared';
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as
-    | string
-    | undefined,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as
-    | string
-    | undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
-};
+// Jeden projekt Firebase (AI Studio) dla całej grupy MTC — ta sama
+// konfiguracja co w pozostałych aplikacjach (mtc-shared.ts).
+const firebaseConfig = mtcEnv.firebase;
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId,
@@ -40,7 +43,10 @@ let db: Firestore | null = null;
 
 export function getFirebaseApp(): FirebaseApp | null {
   if (!isFirebaseConfigured) return null;
-  if (!app) app = initializeApp(firebaseConfig);
+  if (!app) {
+    const { firestoreDatabaseId: _databaseId, ...options } = firebaseConfig;
+    app = initializeApp(options);
+  }
   return app;
 }
 
@@ -54,8 +60,33 @@ export function getFirebaseAuth(): Auth | null {
 export function getFirebaseDb(): Firestore | null {
   const firebaseApp = getFirebaseApp();
   if (!firebaseApp) return null;
-  if (!db) db = getFirestore(firebaseApp);
+  if (!db) {
+    db = firebaseConfig.firestoreDatabaseId
+      ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
+      : getFirestore(firebaseApp);
+  }
   return db;
+}
+
+/**
+ * Profil users/{uid} z tego samego projektu Firebase; rola wyłącznie
+ * z weryfikacji (resolveMtcRole). Brak profilu/błąd = rola client/guest,
+ * nigdy rola uprzywilejowana z samego logowania social.
+ */
+export async function getUserProfile(
+  uid: string,
+): Promise<{ profile: MtcUserProfile | null; role: MtcRole }> {
+  const firestore = getFirebaseDb();
+  if (!firestore) return { profile: null, role: 'guest' };
+  try {
+    const snap = await getDoc(doc(firestore, MTC_USER_PROFILE_PATH(uid)));
+    const profile = snap.exists()
+      ? ({ uid, ...(snap.data() as Omit<MtcUserProfile, 'uid'>) } satisfies MtcUserProfile)
+      : null;
+    return { profile, role: profile ? resolveMtcRole(profile) : 'client' };
+  } catch {
+    return { profile: null, role: 'client' };
+  }
 }
 
 function requireAuth(): Auth {
